@@ -40,6 +40,7 @@ export interface BundleDto {
   showTimestamps: boolean;
   hideEmptyBacklog: boolean;
   hideColumnHeaders: boolean;
+  openInReading: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -74,6 +75,7 @@ export interface GroupDto {
   id: number;
   name: string;
   position: number;
+  parentId: number | null;
 }
 
 export interface TemplateDto {
@@ -173,7 +175,7 @@ function seed(store: Store): void {
     sortMode: "manual", remindersFirst: false, groupByTag: false,
     completedLast: false, coloredNotes: false, compactTags: false,
     rankNumbers: false, showTimestamps: false, hideEmptyBacklog: false,
-    hideColumnHeaders: false, createdAt: t, updatedAt: t,
+    hideColumnHeaders: false, openInReading: false, createdAt: t, updatedAt: t,
   };
   const porVer: BundleDto = {
     ...recetas, id: ++store.seq.bundle, name: "Por ver", icon: "Clapperboard",
@@ -233,10 +235,14 @@ export const api = {
   },
 
   // ---------- Groups ----------
-  createGroup(args: { name: string }): Promise<{ id: number }> {
+  createGroup(args: { name: string; parentId?: number | null }): Promise<{ id: number }> {
     return mutate((s) => {
       const id = ++s.seq.group;
-      s.groups.push({ id, name: args.name, position: nextPos(s.groups) });
+      const parentId =
+        args.parentId != null && s.groups.some((g) => g.id === args.parentId)
+          ? args.parentId
+          : null;
+      s.groups.push({ id, name: args.name, position: nextPos(s.groups), parentId });
       return { id };
     });
   },
@@ -251,7 +257,11 @@ export const api = {
 
   deleteGroup(args: { id: number }): Promise<Ok> {
     return mutate((s) => {
+      const group = s.groups.find((x) => x.id === args.id);
+      const parentId = group?.parentId ?? null;
       for (const b of s.bundles) if (b.groupId === args.id) b.groupId = null;
+      // Los subgrupos suben un nivel, como en la app original: nada se pierde.
+      for (const g of s.groups) if (g.parentId === args.id) g.parentId = parentId;
       s.groups = s.groups.filter((x) => x.id !== args.id);
       return OK;
     });
@@ -260,6 +270,13 @@ export const api = {
   archiveGroup(args: { id: number }): Promise<Ok> {
     return mutate((s) => {
       for (const b of s.bundles) if (b.groupId === args.id) b.archived = true;
+      return OK;
+    });
+  },
+
+  unarchiveGroup(args: { id: number }): Promise<Ok> {
+    return mutate((s) => {
+      for (const b of s.bundles) if (b.groupId === args.id) b.archived = false;
       return OK;
     });
   },
@@ -279,7 +296,7 @@ export const api = {
         remindersFirst: false, groupByTag: false, completedLast: false,
         coloredNotes: false, compactTags: false, rankNumbers: false,
         showTimestamps: false, hideEmptyBacklog: false, hideColumnHeaders: false,
-        createdAt: t, updatedAt: t,
+        openInReading: false, createdAt: t, updatedAt: t,
       });
       return { id };
     });
@@ -400,7 +417,15 @@ export const api = {
       const n = s.notes.find((x) => x.id === args.id);
       if (n) {
         const { id: _id, ...patch } = args;
+        const movesBundle = patch.bundleId != null && patch.bundleId !== n.bundleId;
         Object.assign(n, patch);
+        if (movesBundle) {
+          // Las etiquetas propias del bundle de origen no viajan: en el
+          // destino serían invisibles y quedarían pegadas a la nota.
+          // Solo se conservan las etiquetas globales.
+          const globalIds = new Set(s.tags.filter((t) => t.bundleId === null).map((t) => t.id));
+          n.tagIds = n.tagIds.filter((id) => globalIds.has(id));
+        }
         n.updatedAt = nowIso();
       }
       return OK;
@@ -427,10 +452,15 @@ export const api = {
       if (!src) throw new Error("La nota ya no existe.");
       const targetBundleId = args.targetBundleId ?? src.bundleId;
       const t = nowIso();
+      const globalIds = new Set(s.tags.filter((x) => x.bundleId === null).map((x) => x.id));
       const copy: NoteDto = {
         ...structuredClone(src),
         id: ++s.seq.note,
         bundleId: targetBundleId,
+        tagIds:
+          targetBundleId === src.bundleId
+            ? [...src.tagIds]
+            : src.tagIds.filter((id) => globalIds.has(id)),
         archived: false,
         trashed: false,
         position: nextPos(s.notes.filter((n) => n.bundleId === targetBundleId)),
@@ -472,7 +502,7 @@ export const api = {
   },
 
   // ---------- Templates ----------
-  createTemplate(args: { bundleId: number; name: string }): Promise<{ id: number }> {
+  createTemplate(args: { bundleId: number; name: string; includeNotes?: boolean }): Promise<{ id: number }> {
     return mutate((s) => {
       const state = toState(s);
       const bundle = state.bundles.find((b) => b.id === args.bundleId);
@@ -487,13 +517,15 @@ export const api = {
           rankNumbers: bundle.rankNumbers, showTimestamps: bundle.showTimestamps,
           hideEmptyBacklog: bundle.hideEmptyBacklog,
           hideColumnHeaders: bundle.hideColumnHeaders,
+          openInReading: bundle.openInReading,
         },
         tags: state.tags
           .filter((t) => t.bundleId === bundle.id)
           .map((t) => ({ name: t.name, color: t.color, position: t.position, isTask: t.isTask, actions: t.actions })),
-        notes: state.notes
-          .filter((n) => n.bundleId === bundle.id && !n.trashed)
-          .map((n) => ({
+        notes: (args.includeNotes === false
+          ? []
+          : state.notes.filter((n) => n.bundleId === bundle.id && !n.trashed)
+        ).map((n) => ({
             title: n.title, body: n.body, pinned: n.pinned, completed: n.completed,
             color: n.color, position: n.position,
             tagNames: state.tags
@@ -581,6 +613,7 @@ export const api = {
         showTimestamps: Boolean(b.showTimestamps),
         hideEmptyBacklog: Boolean(b.hideEmptyBacklog),
         hideColumnHeaders: Boolean(b.hideColumnHeaders),
+        openInReading: Boolean(b.openInReading),
         createdAt: t, updatedAt: t,
       };
       s.bundles.push(bundle);
@@ -673,8 +706,15 @@ export const api = {
           if (existing) { groupIdMap.set(g.id, existing.id); continue; }
         }
         const id = ++s.seq.group;
-        s.groups.push({ id, name: g.name, position: g.position });
+        s.groups.push({ id, name: g.name, position: g.position, parentId: null });
         groupIdMap.set(g.id, id);
+      }
+      for (const g of parsed.groups ?? []) {
+        const newId = groupIdMap.get(g.id);
+        if (newId == null || g.parentId == null) continue;
+        const row = s.groups.find((x) => x.id === newId);
+        const newParent = groupIdMap.get(g.parentId);
+        if (row && newParent != null) row.parentId = newParent;
       }
       const bundleIdMap = new Map<number, number>();
       for (const b of parsed.bundles) {

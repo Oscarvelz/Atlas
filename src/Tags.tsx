@@ -138,6 +138,7 @@ function TagRow({
   const [name, setName] = useState(tag.name);
   const [color, setColor] = useState(tag.color);
   const [open, setOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const archiveAction = tag.actions.find((a) => a.type === "archivar");
   const moveAction = tag.actions.find((a) => a.type === "mover");
   const swapAction = tag.actions.find((a) => a.type === "intercambiar");
@@ -179,9 +180,23 @@ function TagRow({
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="rounded-full px-3 py-1.5 text-xs font-bold" style={ghostBtn}>
           {open ? "Cerrar" : "Editar"}
         </button>
-        <button type="button" aria-label={`Borrar etiqueta ${tag.name}`} onClick={onDelete} className="rounded-full p-1.5" style={{ color: "var(--danger)" }}>
-          <Trash2 size={16} aria-hidden />
-        </button>
+        {confirmDelete ? (
+          <span className="flex items-center gap-1">
+            <span className="text-xs font-bold" style={{ color: "var(--danger)" }}>
+              ¿Borrarla de todas sus notas?
+            </span>
+            <button type="button" onClick={onDelete} className="rounded-full px-2.5 py-1 text-xs font-bold text-white" style={{ background: "var(--danger)" }}>
+              Sí
+            </button>
+            <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-full px-2.5 py-1 text-xs font-bold" style={ghostBtn}>
+              No
+            </button>
+          </span>
+        ) : (
+          <button type="button" aria-label={`Borrar etiqueta ${tag.name}`} onClick={() => setConfirmDelete(true)} className="rounded-full p-1.5" style={{ color: "var(--danger)" }}>
+            <Trash2 size={16} aria-hidden />
+          </button>
+        )}
       </div>
       {open ? (
         <div className="mt-3 space-y-3">

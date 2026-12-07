@@ -1,5 +1,5 @@
 import {
-download, renderMarkdown, slugify, stripMarkdown, toCsv, toDocxBlob,
+download, escapeHtml, renderMarkdown, slugify, stripMarkdown, toCsv, toDocxBlob,
 toEpubBlob, toHtmlDocument, toRtf, printAsPdf, type Bundle, type ConvertSource,
 type Note,
 } from "./lib";
@@ -93,11 +93,11 @@ export async function downloadBundleAs(
       break;
     case "html": {
       const body = notes
-        .map((n) => `<h1>${n.title || "Sin título"}</h1>${renderMarkdown(n.body)}`)
+        .map((n) => `<h1>${escapeHtml(n.title || "Sin título")}</h1>${renderMarkdown(n.body)}`)
         .join("<hr/>");
       download(
         `${base}.html`,
-        `<!doctype html><html lang="es"><head><meta charset="utf-8"/><title>${bundle.name}</title><style>body{font-family:Georgia,serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6}</style></head><body>${body}</body></html>`,
+        `<!doctype html><html lang="es"><head><meta charset="utf-8"/><title>${escapeHtml(bundle.name)}</title><style>body{font-family:Georgia,serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6}</style></head><body>${body}</body></html>`,
         "text/html",
       );
       break;

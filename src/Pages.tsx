@@ -221,8 +221,8 @@ export function SettingsPage({
     const text = await file.text();
     try {
       const parsed = JSON.parse(text) as { app?: string; kind?: string };
-      if (parsed.app !== "atado") {
-        setImportNotice("Ese archivo no es una exportación de Atado.");
+      if (parsed.app !== "atlas" && parsed.app !== "atado") {
+        setImportNotice("Ese archivo no es una exportación de Atlas.");
         return;
       }
       if (parsed.kind === "bundle") {
@@ -345,7 +345,7 @@ export function SettingsPage({
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement("a");
                       a.href = url;
-                      a.download = "atado-respaldo.json";
+                      a.download = "atlas-respaldo.json";
                       a.click();
                       setTimeout(() => URL.revokeObjectURL(url), 3000);
                     },
@@ -433,8 +433,9 @@ export function SettingsPage({
               </p>
               <p style={{ color: "var(--dim)" }}>
                 En camino, todavía no en esta versión: widgets del teléfono, fijar notas a la bandeja de
-                notificaciones, alarmas del sistema con la app cerrada, sincronización entre dispositivos y
-                adjuntos subidos como archivo (por ahora los adjuntos son enlaces de imagen o de página).
+                notificaciones, alarmas del sistema con la app cerrada y sincronización entre dispositivos.
+                Los adjuntos de imagen pueden subirse desde el teléfono o el ordenador (se guardan reducidos
+                dentro de la nota) o pegarse como enlace.
               </p>
             </div>
           ) : null}

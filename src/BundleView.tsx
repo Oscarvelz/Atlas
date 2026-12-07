@@ -136,6 +136,14 @@ export function BundleView({
     return sortNotes(notes, bundle);
   }, [state.notes, bundle, showArchived, filterTagIds, filterMode]);
 
+  const hiddenByFilter = useMemo(() => {
+    if (!filterTagIds.length) return 0;
+    const total = state.notes.filter(
+      (n) => n.bundleId === bundle.id && !n.trashed && (showArchived ? true : !n.archived),
+    ).length;
+    return total - visibleNotes.length;
+  }, [state.notes, bundle.id, showArchived, filterTagIds, visibleNotes]);
+
   const exportNotes = useMemo(
     () =>
       state.notes
@@ -385,6 +393,11 @@ export function BundleView({
                   <button type="button" onClick={() => setFilterTagIds([])} className="text-xs font-bold" style={{ color: "var(--accent)" }}>
                     Quitar filtro
                   </button>
+                  {hiddenByFilter > 0 ? (
+                    <span className="text-xs font-semibold" style={{ color: "var(--dim)" }}>
+                      {hiddenByFilter} nota{hiddenByFilter === 1 ? "" : "s"} oculta{hiddenByFilter === 1 ? "" : "s"} por el filtro
+                    </span>
+                  ) : null}
                 </>
               ) : null}
             </div>
@@ -478,8 +491,12 @@ export function BundleView({
             bundle={bundle}
             templateName={templateName}
             setTemplateName={setTemplateName}
-            onSaveTemplate={() =>
-              createTemplate.mutate({ bundleId: bundle.id, name: templateName.trim() || bundle.name })
+            onSaveTemplate={(includeNotes) =>
+              createTemplate.mutate({
+                bundleId: bundle.id,
+                name: templateName.trim() || bundle.name,
+                includeNotes,
+              })
             }
             onExportJson={() =>
               exportBundle.mutate(
@@ -490,7 +507,7 @@ export function BundleView({
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement("a");
                     a.href = url;
-                    a.download = `${bundle.name.replace(/\s+/g, "-").toLowerCase()}.atado.json`;
+                    a.download = `${bundle.name.replace(/\s+/g, "-").toLowerCase()}.atlas.json`;
                     a.click();
                     setTimeout(() => URL.revokeObjectURL(url), 3000);
                   },
@@ -913,7 +930,7 @@ function BundleSettings({
   bundle: Bundle;
   templateName: string;
   setTemplateName: (v: string) => void;
-  onSaveTemplate: () => void;
+  onSaveTemplate: (includeNotes: boolean) => void;
   onExportJson: () => void;
   onDeleteBundle: () => void;
 }) {
@@ -923,6 +940,7 @@ function BundleSettings({
   const [color, setColor] = useState(bundle.color);
   const [description, setDescription] = useState(bundle.description);
   const [templateSaved, setTemplateSaved] = useState(false);
+  const [includeNotes, setIncludeNotes] = useState(true);
 
   return (
     <div className="space-y-6">
@@ -976,6 +994,7 @@ function BundleSettings({
         <Toggle label="Etiquetas compactas" hint="Puntos de color en vez de pastillas." checked={bundle.compactTags} onChange={(v) => updateBundle.mutate({ id: bundle.id, compactTags: v })} />
         <Toggle label="Números de rango" checked={bundle.rankNumbers} onChange={(v) => updateBundle.mutate({ id: bundle.id, rankNumbers: v })} />
         <Toggle label="Mostrar hora de edición" checked={bundle.showTimestamps} onChange={(v) => updateBundle.mutate({ id: bundle.id, showTimestamps: v })} />
+        <Toggle label="Abrir las notas en modo lectura" hint="Las notas de este bundle se abren ya hechas lectura; editar es un toque." checked={bundle.openInReading} onChange={(v) => updateBundle.mutate({ id: bundle.id, openInReading: v })} />
       </section>
 
       <section>
@@ -994,7 +1013,7 @@ function BundleSettings({
           <button
             type="button"
             onClick={() => {
-              onSaveTemplate();
+              onSaveTemplate(includeNotes);
               setTemplateSaved(true);
               setTimeout(() => setTemplateSaved(false), 1500);
             }}
@@ -1004,6 +1023,12 @@ function BundleSettings({
             <Save size={16} aria-hidden /> {templateSaved ? "Guardada" : "Guardar"}
           </button>
         </div>
+        <Toggle
+          label="Incluir las notas actuales en la plantilla"
+          hint="Sin marcar, la plantilla guarda solo los ajustes y las etiquetas del bundle."
+          checked={includeNotes}
+          onChange={setIncludeNotes}
+        />
         <button type="button" onClick={onExportJson} className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 font-bold" style={ghostBtn}>
           <Download size={16} aria-hidden /> Exportar este bundle (JSON)
         </button>

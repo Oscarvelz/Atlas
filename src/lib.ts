@@ -138,7 +138,7 @@ export function isOverdue(note: Note): boolean {
 
 // ---------- Markdown ----------
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -374,10 +374,10 @@ export async function toEpubBlob(
       data: `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><title>${xmlEscape(ch.title || `Parte ${i + 1}`)}</title></head><body><h1>${xmlEscape(ch.title || "")}</h1>${renderMarkdown(ch.body)}</body></html>`,
     });
   });
-  const uid = `atado-${Date.now()}`;
+  const uid = `atlas-${Date.now()}`;
   files.push({
     name: "OEBPS/content.opf",
-    data: `<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookID" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:title>${xmlEscape(bookTitle)}</dc:title><dc:language>es</dc:language><dc:identifier id="BookID">${uid}</dc:identifier><dc:creator>Atado</dc:creator></metadata><manifest>${manifest.join("")}</manifest><spine>${spine.join("")}</spine></package>`,
+    data: `<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookID" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:title>${xmlEscape(bookTitle)}</dc:title><dc:language>es</dc:language><dc:identifier id="BookID">${uid}</dc:identifier><dc:creator>Atlas</dc:creator></metadata><manifest>${manifest.join("")}</manifest><spine>${spine.join("")}</spine></package>`,
   });
   const blob = await zipStoreBlob(files);
   return new Blob([blob], { type: "application/epub+zip" });

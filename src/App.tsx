@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 // Edición local: sin SDK de Muse. La franja de área segura y el aviso de
 // errores del SDK no aplican; los errores ya salen en español de la capa local.
@@ -31,8 +31,17 @@ type Screen =
   | { name: "ajustes" }
   | { name: "papelera" };
 
+const HASH_TABS: Record<string, Screen["name"]> = {
+  "#/bandeja": "bandeja",
+  "#/avisos": "avisos",
+  "#/ajustes": "ajustes",
+};
+
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const [screen, setScreen] = useState<Screen>(() => {
+    const tab = HASH_TABS[window.location.hash];
+    return tab ? ({ name: tab } as Screen) : { name: "home" };
+  });
   const stateQuery = useQuery({
     queryKey: ["state"],
     queryFn: () => api.getState({}),
@@ -59,6 +68,34 @@ export function App() {
     setScreen({ name: "note", bundleId, noteId });
   const openBundle = (bundleId: number) => setScreen({ name: "bundle", bundleId });
 
+  // Las pestañas principales viven en el hash (#/bandeja, #/avisos,
+  // #/ajustes) para que los accesos directos de la pantalla de inicio
+  // (manifest shortcuts) abran en su pestaña.
+  useEffect(() => {
+    const onHash = () => {
+      const tab = HASH_TABS[window.location.hash];
+      if (tab) setScreen({ name: tab } as Screen);
+      else if (window.location.hash === "#/" || window.location.hash === "") {
+        setScreen({ name: "home" });
+      }
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const goTab = (name: Screen["name"]) => {
+    const hash =
+      name === "bandeja"
+        ? "#/bandeja"
+        : name === "avisos"
+          ? "#/avisos"
+          : name === "ajustes"
+            ? "#/ajustes"
+            : "#/";
+    if (window.location.hash !== hash) window.location.hash = hash;
+    setScreen({ name } as Screen);
+  };
+
   const navItem = (
     name: Screen["name"],
     label: string,
@@ -75,7 +112,7 @@ export function App() {
         type="button"
         aria-label={label}
         aria-current={active ? "page" : undefined}
-        onClick={() => setScreen({ name } as Screen)}
+        onClick={() => goTab(name)}
         className="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-bold"
         style={{ color: active ? "var(--accent)" : "var(--dim)" }}
       >

@@ -84,7 +84,7 @@ export function NoteEditor({
 }) {
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState(note.body);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState(bundle.openInReading);
   const [menuOpen, setMenuOpen] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -239,6 +239,36 @@ export function NoteEditor({
   const [attachError, setAttachError] = useState("");
   const [attachKind, setAttachKind] = useState<"imagen" | "enlace">("imagen");
   const [templateName, setTemplateName] = useState(note.title || "Plantilla");
+
+  // Sube una imagen del dispositivo: se reduce a un máximo de 1280 px y se
+  // guarda como datos dentro de la nota (esta edición vive en el dispositivo).
+  const attachImageFile = async (file: File) => {
+    setAttachError("");
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no-canvas");
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      let dataUrl = "";
+      for (const q of [0.82, 0.68, 0.52]) {
+        dataUrl = canvas.toDataURL("image/jpeg", q);
+        if (dataUrl.length <= 1_100_000) break;
+      }
+      if (dataUrl.length > 1_100_000) {
+        setAttachError("Esa imagen es demasiado grande incluso reducida. Prueba con una captura o una foto más ligera.");
+        return;
+      }
+      addAttachment.mutate({ noteId: note.id, url: dataUrl, kind: "imagen" });
+    } catch {
+      setAttachError("No se pudo leer esa imagen del dispositivo.");
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-28">
@@ -564,15 +594,38 @@ export function NoteEditor({
       {/* Attachments */}
       <section className="mt-4 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
-          <ImagePlus size={16} aria-hidden /> Adjuntos por enlace
+          <ImagePlus size={16} aria-hidden /> Adjuntos
         </h2>
+        <div className="mt-3">
+          <label
+            htmlFor="attach-file"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold"
+            style={ghostBtn}
+          >
+            <ImagePlus size={15} aria-hidden /> Subir una imagen del dispositivo
+          </label>
+          <input
+            id="attach-file"
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void attachImageFile(file);
+            }}
+          />
+          <p className="mt-1.5 text-xs" style={{ color: "var(--dim)" }}>
+            La imagen se reduce y se guarda dentro de la nota, en este dispositivo.
+          </p>
+        </div>
         <div className="mt-3 space-y-3">
           {note.attachments.map((att) =>
             att.kind === "imagen" ? (
               <figure key={att.id} className="overflow-hidden rounded-2xl" style={{ border: "1px solid var(--border)" }}>
                 <img src={att.url} alt={`Adjunto de la nota ${title || ""}`} className="w-full" loading="lazy" />
                 <figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-xs" style={{ color: "var(--dim)" }}>
-                  <span className="truncate">{att.url}</span>
+                  <span className="truncate">{att.url.startsWith("data:") ? "Imagen guardada en la nota" : att.url}</span>
                   <button type="button" aria-label="Quitar adjunto" onClick={() => deleteAttachment.mutate({ id: att.id })} className="font-bold" style={{ color: "var(--danger)" }}>
                     Quitar
                   </button>

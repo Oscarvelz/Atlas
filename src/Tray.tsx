@@ -50,8 +50,26 @@ const TRANSFORMS: { key: string; label: string; apply: (t: string) => string }[]
   },
 ];
 
+const TRAY_KEY = "atlas.tray";
+
 export function Tray() {
-  const [text, setText] = useState("");
+  // La bandeja es desechable, pero no tanto como para perder el texto al
+  // cambiar de pestaña: vive en la sesión (sessionStorage) y muere con ella.
+  const [text, setTextState] = useState(() => {
+    try {
+      return sessionStorage.getItem(TRAY_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const setText = (v: string) => {
+    setTextState(v);
+    try {
+      sessionStorage.setItem(TRAY_KEY, v);
+    } catch {
+      // Sin almacenamiento de sesión: la bandeja vive solo en pantalla.
+    }
+  };
   const [find, setFind] = useState("");
   const [replace, setReplace] = useState("");
   const [autoDelete, setAutoDelete] = useState(false);

@@ -8,7 +8,7 @@ Search, Trash2,
 import { api } from "./api";
 import {
 BUNDLE_COLORS, formatDateTime, isOverdue, stripMarkdown, type Bundle,
-type State,
+type Group, type State,
 } from "./lib";
 import {
 BundleIconView, ColorRow, Confirm, IconGrid, Sheet, ghostBtn, inputStyle,
@@ -40,11 +40,14 @@ export function Home({
   const [renameGroupValue, setRenameGroupValue] = useState("");
   const [renameGroupError, setRenameGroupError] = useState("");
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<number | null>(null);
+  const [subgroupFor, setSubgroupFor] = useState<number | null>(null);
+  const [subgroupName, setSubgroupName] = useState("");
 
   const createGroup = useMut((args: Parameters<typeof api.createGroup>[0]) => api.createGroup(args));
   const updateGroup = useMut((args: Parameters<typeof api.updateGroup>[0]) => api.updateGroup(args));
   const deleteGroup = useMut((args: { id: number }) => api.deleteGroup(args));
   const archiveGroup = useMut((args: { id: number }) => api.archiveGroup(args));
+  const unarchiveGroup = useMut((args: { id: number }) => api.unarchiveGroup(args));
   const updateBundle = useMut((args: Parameters<typeof api.updateBundle>[0]) => api.updateBundle(args));
   const deleteBundle = useMut((args: { id: number }) => api.deleteBundle(args));
   const reorderBundles = useMut((args: { ids: number[] }) => api.reorderBundles(args));
@@ -86,6 +89,20 @@ export function Home({
 
   const activeBundles = state.bundles.filter((b) => !b.archived);
   const archivedBundles = state.bundles.filter((b) => b.archived);
+
+  // Grupos en orden de portada: cada grupo padre seguido de sus subgrupos.
+  const orderedGroups = useMemo(() => {
+    const out: { group: Group; depth: number }[] = [];
+    const ids = new Set(state.groups.map((g) => g.id));
+    const tops = state.groups.filter((g) => g.parentId == null || !ids.has(g.parentId));
+    for (const top of tops) {
+      out.push({ group: top, depth: 0 });
+      for (const child of state.groups.filter((g) => g.parentId === top.id)) {
+        out.push({ group: child, depth: 1 });
+      }
+    }
+    return out;
+  }, [state.groups]);
   const noteCount = (bundleId: number) =>
     state.notes.filter((n) => n.bundleId === bundleId && !n.trashed).length;
 
@@ -298,12 +315,12 @@ export function Home({
             </p>
           ) : null}
 
-          {state.groups.map((group) => {
+          {orderedGroups.map(({ group, depth }) => {
             const bundles = activeBundles.filter((b) => b.groupId === group.id);
             return (
-              <section key={group.id} className="mt-7">
+              <section key={group.id} className={depth ? "mt-5" : "mt-7"} style={depth ? { marginLeft: 20 } : undefined}>
                 <div className="flex items-center gap-2">
-                  <h2 className="flex-1 text-lg font-extrabold">{group.name}</h2>
+                  <h2 className={`flex-1 font-extrabold ${depth ? "text-base" : "text-lg"}`}>{group.name}</h2>
                   <button
                     type="button"
                     aria-label={`Acciones del grupo ${group.name}`}
@@ -350,7 +367,7 @@ export function Home({
                         {renameGroupError}
                       </p>
                     ) : null}
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -364,6 +381,30 @@ export function Home({
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          unarchiveGroup.mutate({ id: group.id });
+                          setGroupMenu(null);
+                        }}
+                        className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
+                        style={ghostBtn}
+                      >
+                        Desarchivar todo el grupo
+                      </button>
+                      {depth === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubgroupFor(subgroupFor === group.id ? null : group.id);
+                            setSubgroupName("");
+                          }}
+                          className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
+                          style={ghostBtn}
+                        >
+                          <FolderPlus size={14} aria-hidden /> Crear subgrupo
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
                         onClick={() => setConfirmDeleteGroup(group.id)}
                         className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
                         style={{ color: "var(--danger)" }}
@@ -371,6 +412,38 @@ export function Home({
                         <Trash2 size={14} aria-hidden /> Borrar grupo
                       </button>
                     </div>
+                    {subgroupFor === group.id ? (
+                      <form
+                        className="mt-2 flex gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!subgroupName.trim()) return;
+                          createGroup.mutate(
+                            { name: subgroupName.trim(), parentId: group.id },
+                            {
+                              onSuccess: () => {
+                                setSubgroupName("");
+                                setSubgroupFor(null);
+                                setGroupMenu(null);
+                              },
+                            },
+                          );
+                        }}
+                      >
+                        <label className="sr-only" htmlFor={`new-subgroup-${group.id}`}>Nombre del subgrupo</label>
+                        <input
+                          id={`new-subgroup-${group.id}`}
+                          value={subgroupName}
+                          onChange={(e) => setSubgroupName(e.target.value)}
+                          placeholder="Nombre del subgrupo…"
+                          className="flex-1 rounded-full px-3 py-1.5 text-sm"
+                          style={inputStyle}
+                        />
+                        <button type="submit" className="rounded-full px-3 py-1.5 text-sm font-bold text-white" style={primaryBtn}>
+                          Crear
+                        </button>
+                      </form>
+                    ) : null}
                   </div>
                 ) : null}
                 {bundles.length > 0 ? (
@@ -494,7 +567,7 @@ export function Home({
       {confirmDeleteGroup != null ? (
         <Confirm
           title="Borrar el grupo"
-          message="El grupo se borra; sus bundles no se borran, quedan sin grupo."
+          message="El grupo se borra; sus bundles quedan sin grupo y sus subgrupos suben un nivel. Nada más se borra."
           confirmLabel="Borrar grupo"
           onCancel={() => setConfirmDeleteGroup(null)}
           onConfirm={() => {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ClipboardCopy, Eraser, Replace, Search } from "lucide-react";
+import { ClipboardCopy, Eraser, Replace, RotateCcw, Search, Trash2, Undo2 } from "lucide-react";
 import { Confirm, Toggle, ghostBtn, inputStyle, primaryBtn } from "./ui";
 import { Wheel } from "./Wheel";
 import { NOTE_WHEEL_OPTIONS, downloadSourceAs } from "./convert";
@@ -8,14 +8,23 @@ function toTitleCase(text: string): string {
   return text.toLowerCase().replace(/(^|\s|[¿¡"«(])(\p{L})/gu, (_m, pre: string, ch: string) => pre + ch.toUpperCase());
 }
 
+function toSentenceCase(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/(^|[.!?…]\s+)(\p{L})/gu, (_m, pre: string, ch: string) => pre + ch.toUpperCase());
+}
+
 function removeAccents(text: string): string {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
-const TRANSFORMS: { key: string; label: string; apply: (t: string) => string }[] = [
+type Transform = { key: string; label: string; apply: (t: string) => string };
+
+const TEXT_TRANSFORMS: Transform[] = [
   { key: "upper", label: "MAYÚSCULAS", apply: (t) => t.toUpperCase() },
   { key: "lower", label: "minúsculas", apply: (t) => t.toLowerCase() },
   { key: "title", label: "Tipo Título", apply: toTitleCase },
+  { key: "sentence", label: "Tipo frase", apply: toSentenceCase },
   { key: "accents", label: "Quitar acentos", apply: removeAccents },
   {
     key: "spaces",
@@ -28,29 +37,43 @@ const TRANSFORMS: { key: string; label: string; apply: (t: string) => string }[]
         .replace(/\n{3,}/g, "\n\n")
         .trim(),
   },
+];
+
+const LINE_TRANSFORMS: Transform[] = [
   {
     key: "empty",
-    label: "Quitar líneas vacías",
+    label: "Quitar vacías",
     apply: (t) => t.split("\n").filter((l) => l.trim() !== "").join("\n"),
   },
   {
     key: "dupes",
-    label: "Quitar líneas repetidas",
+    label: "Quitar repetidas",
     apply: (t) => [...new Set(t.split("\n"))].join("\n"),
   },
   {
     key: "sort",
-    label: "Ordenar líneas A–Z",
+    label: "Ordenar A–Z",
     apply: (t) => t.split("\n").slice().sort((a, b) => a.localeCompare(b, "es")).join("\n"),
   },
   {
     key: "number",
-    label: "Numerar líneas",
+    label: "Numerar",
     apply: (t) => t.split("\n").map((l, i) => `${i + 1}. ${l}`).join("\n"),
   },
 ];
 
 const TRAY_KEY = "atlas.tray";
+const TRAY_PAST_KEY = "atlas.tray.past";
+
+function readPast(): string[] {
+  try {
+    const raw = sessionStorage.getItem(TRAY_PAST_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export function Tray() {
   // La bandeja es desechable, pero no tanto como para perder el texto al
@@ -62,6 +85,7 @@ export function Tray() {
       return "";
     }
   });
+  const [past, setPastState] = useState<string[]>(readPast);
   const setText = (v: string) => {
     setTextState(v);
     try {
@@ -69,6 +93,36 @@ export function Tray() {
     } catch {
       // Sin almacenamiento de sesión: la bandeja vive solo en pantalla.
     }
+  };
+  const setPast = (v: string[]) => {
+    setPastState(v);
+    try {
+      sessionStorage.setItem(TRAY_PAST_KEY, JSON.stringify(v));
+    } catch {
+      // Igual que arriba: el historial vive solo en pantalla.
+    }
+  };
+  // Cada cambio de un toque o reemplazo guarda el texto anterior: así el
+  // botón Restaurar puede volver al texto tal como llegó a la bandeja.
+  const applyChange = (next: string) => {
+    if (next === text) return;
+    setPast([...past, text].slice(-50));
+    setText(next);
+  };
+  const restoreOriginal = () => {
+    if (past.length === 0) return;
+    setText(past[0]);
+    setPast([]);
+    setNotice("Texto restaurado a como estaba antes de los cambios.");
+  };
+  const undoLast = () => {
+    if (past.length === 0) return;
+    setText(past[past.length - 1]);
+    setPast(past.slice(0, -1));
+  };
+  const clearAll = () => {
+    setText("");
+    setPast([]);
   };
   const [find, setFind] = useState("");
   const [replace, setReplace] = useState("");
@@ -91,7 +145,7 @@ export function Tray() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
       if (autoDelete) {
-        setText("");
+        clearAll();
         setNotice("Texto copiado y bandeja vaciada.");
       }
     } catch {
@@ -105,15 +159,43 @@ export function Tray() {
       return;
     }
     const parts = text.split(find);
-    setText(parts.join(replace));
+    applyChange(parts.join(replace));
     setNotice(`Se reemplazaron ${parts.length - 1} apariciones.`);
   };
 
   const firstLine = text.split("\n").find((l) => l.trim())?.trim().slice(0, 60) ?? "Texto desechable";
 
+  const chipCell =
+    "flex min-h-[3.25rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold disabled:opacity-40";
+
+  const transformGroup = (title: string, items: Transform[]) => (
+    <div key={title}>
+      <h3 className="text-xs font-extrabold tracking-wide" style={{ color: "var(--dim)" }}>
+        {title.toUpperCase()}
+      </h3>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {items.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            disabled={!text}
+            onClick={() => applyChange(t.apply(text))}
+            className={chipCell}
+            style={ghostBtn}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-28">
-      <header className="pt-5">
+      <header
+        className="mt-5 rounded-3xl p-4"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
         <h1 className="flex items-center gap-2 text-2xl font-extrabold">
           <Eraser size={24} aria-hidden style={{ color: "var(--accent)" }} /> Bandeja desechable
         </h1>
@@ -123,48 +205,75 @@ export function Tray() {
         </p>
       </header>
 
-      <label className="sr-only" htmlFor="tray-text">Texto desechable</label>
-      <textarea
-        id="tray-text"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Pega o escribe el texto aquí…"
-        className="md-body mt-4 min-h-[30vh] w-full rounded-3xl p-4 outline-none"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}
-      />
-      <p className="mt-2 text-right text-xs font-bold" style={{ color: "var(--dim)" }}>
-        {counts.chars} caracteres · {counts.words} palabras · {counts.lines} líneas
-      </p>
+      <div
+        className="mt-4 overflow-hidden rounded-3xl"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
+        <label className="sr-only" htmlFor="tray-text">Texto desechable</label>
+        <textarea
+          id="tray-text"
+          value={text}
+          onChange={(e) => {
+            // Escribir o pegar a mano define un texto nuevo: el historial de
+            // cambios anteriores ya no describe a este texto.
+            setPast([]);
+            setText(e.target.value);
+          }}
+          placeholder="Pega o escribe el texto aquí"
+          className="md-body min-h-[30vh] w-full p-4 outline-none"
+          style={{ background: "transparent", color: "var(--text)" }}
+        />
+        <p
+          className="px-4 py-2 text-right text-xs font-bold"
+          style={{ color: "var(--dim)", borderTop: "1px solid var(--border)" }}
+        >
+          {counts.chars} caracteres · {counts.words} palabras · {counts.lines} líneas
+        </p>
+      </div>
 
-      <section aria-label="Cambios de formato de un toque" className="mt-3">
+      <section
+        aria-label="Cambios de formato de un toque"
+        className="mt-4 rounded-3xl p-4"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
         <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           CAMBIOS DE UN TOQUE
         </h2>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {TRANSFORMS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              disabled={!text}
-              onClick={() => setText(t.apply(text))}
-              className="rounded-full px-3.5 py-2 text-sm font-bold disabled:opacity-40"
-              style={ghostBtn}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="mt-3 flex flex-col gap-4">
+          {transformGroup("Texto", TEXT_TRANSFORMS)}
+          {transformGroup("Líneas", LINE_TRANSFORMS)}
+        </div>
+        <div className="mt-4 flex gap-2" style={{ borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
+          <button
+            type="button"
+            onClick={restoreOriginal}
+            disabled={past.length === 0}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-40"
+            style={{ background: "color-mix(in srgb, var(--accent) 16%, transparent)", color: "var(--accent)" }}
+          >
+            <RotateCcw size={16} aria-hidden /> Restaurar original
+          </button>
+          <button
+            type="button"
+            onClick={undoLast}
+            disabled={past.length === 0}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-40"
+            style={ghostBtn}
+          >
+            <Undo2 size={16} aria-hidden /> Deshacer
+          </button>
         </div>
       </section>
 
-      <section className="mt-5 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-4 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Search size={15} aria-hidden /> Buscar y reemplazar
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
           <label className="sr-only" htmlFor="tray-find">Buscar</label>
-          <input id="tray-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Buscar…" className="min-w-32 flex-1 rounded-full px-4 py-2 text-sm" style={inputStyle} />
+          <input id="tray-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Buscar" className="min-w-32 flex-1 rounded-full px-4 py-2 text-sm" style={inputStyle} />
           <label className="sr-only" htmlFor="tray-replace">Reemplazar por</label>
-          <input id="tray-replace" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Reemplazar por…" className="min-w-32 flex-1 rounded-full px-4 py-2 text-sm" style={inputStyle} />
+          <input id="tray-replace" value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="Reemplazar por" className="min-w-32 flex-1 rounded-full px-4 py-2 text-sm" style={inputStyle} />
           <button type="button" onClick={doReplace} className="flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold" style={ghostBtn}>
             <Replace size={15} aria-hidden /> Reemplazar todo
           </button>
@@ -176,38 +285,47 @@ export function Tray() {
         ) : null}
       </section>
 
-      <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" onClick={() => void copyResult()} disabled={!text} className="flex items-center gap-1.5 rounded-full px-5 py-2.5 font-bold text-white disabled:opacity-40" style={primaryBtn}>
-          <ClipboardCopy size={17} aria-hidden /> {copied ? "Copiado" : "Copiar resultado"}
-        </button>
-        <button type="button" onClick={() => setWheelOpen(true)} disabled={!text} className="rounded-full px-5 py-2.5 font-bold disabled:opacity-40" style={ghostBtn}>
-          Abrir la rueda
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirmClear(true)}
-          disabled={!text}
-          className="rounded-full px-5 py-2.5 font-bold disabled:opacity-40"
-          style={{ color: "var(--danger)" }}
-        >
-          Borrar todo
-        </button>
-      </div>
-      <Toggle
-        label="Borrar sola al copiar el resultado"
-        hint="Al copiar, la bandeja se vacía y el texto no queda guardado."
-        checked={autoDelete}
-        onChange={setAutoDelete}
-      />
+      <section
+        aria-label="Acciones de la bandeja"
+        className="mt-4 rounded-3xl p-4"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void copyResult()} disabled={!text} className="flex items-center gap-1.5 rounded-full px-5 py-2.5 font-bold text-white disabled:opacity-40" style={primaryBtn}>
+            <ClipboardCopy size={17} aria-hidden /> {copied ? "Copiado" : "Copiar resultado"}
+          </button>
+          <button type="button" onClick={() => setWheelOpen(true)} disabled={!text} className="rounded-full px-5 py-2.5 font-bold disabled:opacity-40" style={ghostBtn}>
+            Abrir la rueda
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            disabled={!text}
+            className="flex items-center gap-1.5 rounded-full px-5 py-2.5 font-bold disabled:opacity-40"
+            style={{ background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }}
+          >
+            <Trash2 size={16} aria-hidden /> Borrar todo
+          </button>
+        </div>
+        <div style={{ borderTop: "1px solid var(--border)", marginTop: "0.75rem" }}>
+          <Toggle
+            label="Borrar sola al copiar el resultado"
+            hint="Al copiar, la bandeja se vacía y el texto no queda guardado."
+            checked={autoDelete}
+            onChange={setAutoDelete}
+          />
+        </div>
+      </section>
 
       {confirmClear ? (
         <Confirm
           title="Borrar todo el texto"
           message="La bandeja se vaciará por completo. Es desechable: no hay papelera para esto."
           confirmLabel="Borrar todo"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => {
-            setText("");
+            clearAll();
             setConfirmClear(false);
           }}
         />

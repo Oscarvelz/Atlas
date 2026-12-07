@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { actionFields } from "./fields";
 import type { Actions } from "./api";
 import {
-Archive, ArrowLeft, ArrowDown, ArrowUp, Bell, Check, Copy, KanbanSquare,
+Archive, ArrowLeft, ArrowDown, ArrowUp, Bell, Check, CircleDot, Copy, FileText, KanbanSquare,
 LayoutGrid, List, Rows3, MoreVertical, Pin, Plus, Settings2, Trash2,
 Layers, Save, Download,
 } from "lucide-react";
@@ -260,7 +260,7 @@ export function BundleView({
         </div>
       </header>
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() =>
@@ -269,34 +269,38 @@ export function BundleView({
               { onSuccess: (r) => onOpenNote(r.id) },
             )
           }
-          className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold text-white"
+          className="col-span-2 flex min-h-[3rem] items-center justify-center gap-1.5 rounded-2xl px-4 py-2 font-bold text-white"
           style={primaryBtn}
         >
           <Plus size={18} aria-hidden /> Nota nueva
         </button>
-        <button type="button" onClick={() => setBatchOpen(true)} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold" style={ghostBtn}>
-          <Layers size={18} aria-hidden /> Crear muchas
+        <button type="button" onClick={() => setBatchOpen(true)} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+          <Layers size={17} aria-hidden /> Crear muchas
         </button>
         <button
           type="button"
           aria-pressed={boardMode}
           onClick={() => setBoardMode(!boardMode)}
-          className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold"
+          className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold"
           style={boardMode ? primaryBtn : ghostBtn}
         >
-          <KanbanSquare size={18} aria-hidden /> Tablero
+          <KanbanSquare size={17} aria-hidden /> Tablero
         </button>
-        <button type="button" onClick={() => setWheelTarget("bundle")} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold" style={ghostBtn}>
-          Rueda del bundle
+        <button type="button" onClick={() => setWheelTarget("bundle")} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+          <CircleDot size={17} aria-hidden /> Rueda
         </button>
-        <button type="button" aria-label="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold" style={ghostBtn}>
-          <Settings2 size={18} aria-hidden /> Ajustes
+        <button type="button" aria-label="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+          <Settings2 size={17} aria-hidden /> Ajustes
         </button>
       </div>
 
       {!boardMode ? (
         <>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div
+            className="mt-4 rounded-3xl p-3"
+            style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+          >
+            <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-full p-1" style={{ background: "var(--surface-alt)" }} role="group" aria-label="Vista de las notas">
               {(
                 [
@@ -402,6 +406,7 @@ export function BundleView({
               ) : null}
             </div>
           ) : null}
+          </div>
 
           {visibleNotes.length === 0 ? (
             <div className="mt-10 rounded-3xl p-8 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
@@ -485,7 +490,7 @@ export function BundleView({
       ) : null}
 
       {settingsOpen ? (
-        <Sheet title={`Ajustes de ${bundle.name}`} onClose={() => setSettingsOpen(false)} wide>
+        <Sheet title={`Ajustes de ${bundle.name}`} icon={<Settings2 size={20} aria-hidden />} onClose={() => setSettingsOpen(false)} wide>
           <BundleSettings
             state={state}
             bundle={bundle}
@@ -520,7 +525,7 @@ export function BundleView({
       ) : null}
 
       {menuNote ? (
-        <Sheet title={menuNote.title || "Sin título"} onClose={() => setMenuNote(null)}>
+        <Sheet title={menuNote.title || "Sin título"} icon={<FileText size={20} aria-hidden />} onClose={() => setMenuNote(null)}>
           <div className="space-y-1">
             <MenuBtn
               icon={<Pin size={18} aria-hidden />}
@@ -596,6 +601,7 @@ export function BundleView({
           title={`Borrar «${bundle.name}»`}
           message="Se borrará el bundle con todas sus notas y etiquetas. Esto no se puede deshacer."
           confirmLabel="Borrar bundle"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmDeleteBundle(false)}
           onConfirm={() => {
             deleteBundle.mutate({ id: bundle.id });
@@ -673,7 +679,7 @@ function NoteCard({
           {note.pinned ? <Pin size={15} aria-hidden style={{ color: "var(--accent)" }} className="mt-1 shrink-0" /> : null}
         </div>
         {excerpt ? (
-          <p className="mt-1 line-clamp-3 text-sm" style={{ color: "var(--dim)" }}>
+          <p className="mt-1 block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "4.05em" }}>
             {excerpt}
           </p>
         ) : null}
@@ -803,7 +809,7 @@ function BoardColumn({
               <p className="font-bold leading-snug" style={{ textDecoration: note.completed ? "line-through" : "none" }}>
                 {note.title || "Sin título"}
               </p>
-              <p className="mt-0.5 line-clamp-2 text-xs" style={{ color: "var(--dim)" }}>
+              <p className="mt-0.5 block overflow-hidden text-xs" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
                 {stripMarkdown(note.body).slice(0, 90)}
               </p>
             </button>
@@ -857,7 +863,7 @@ function BatchSheet({
     return parts.map((p) => p.trim()).filter(Boolean);
   }, [text]);
   return (
-    <Sheet title="Crear muchas notas de una vez" onClose={onClose}>
+    <Sheet title="Crear muchas notas de una vez" icon={<Layers size={20} aria-hidden />} onClose={onClose}>
       <p className="text-sm" style={{ color: "var(--dim)" }}>
         Pega texto separado por líneas o por comas. Se creará una nota por cada pieza.
       </p>
@@ -867,7 +873,7 @@ function BatchSheet({
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={7}
-        placeholder={"Leche\nPan\nHuevos\n\n…o bien: Leche, Pan, Huevos"}
+        placeholder={"Leche\nPan\nHuevos\n\no bien: Leche, Pan, Huevos"}
         className="mt-1 w-full rounded-2xl px-3 py-2"
         style={inputStyle}
       />

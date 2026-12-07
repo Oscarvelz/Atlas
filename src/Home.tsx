@@ -141,7 +141,7 @@ export function Home({
           ) : null}
         </h3>
         {bundle.description ? (
-          <p className="mt-0.5 line-clamp-2 text-sm" style={{ color: "var(--dim)" }}>
+          <p className="mt-0.5 block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
             {bundle.description}
           </p>
         ) : null}
@@ -164,6 +164,13 @@ export function Home({
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-28">
       <div className="pt-4">
+        <div className="mb-3 flex items-center gap-2.5 px-1">
+          <img src="./icon-192.png" alt="" className="h-10 w-10 rounded-2xl" />
+          <span className="text-xl font-extrabold">Atlas</span>
+          <span className="text-sm" style={{ color: "var(--dim)" }}>
+            tus bundles y notas
+          </span>
+        </div>
         <div className="flex items-center gap-2 rounded-full px-4 py-1" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <Search size={18} aria-hidden style={{ color: "var(--dim)" }} />
           <label className="sr-only" htmlFor="global-search">Buscar en todos los bundles</label>
@@ -171,18 +178,18 @@ export function Home({
             id="global-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar en todos los bundles…"
+            placeholder="Buscar en todos los bundles"
             className="w-full bg-transparent py-2 outline-none"
           />
         </div>
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
           {state.tags.map((tag) => (
             <button
               key={tag.id}
               type="button"
               aria-pressed={searchTagId === tag.id}
               onClick={() => setSearchTagId(searchTagId === tag.id ? null : tag.id)}
-              className="rounded-full px-2.5 py-1 text-xs font-bold"
+              className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
               style={{
                 background: searchTagId === tag.id ? tag.color : "var(--surface-alt)",
                 color: searchTagId === tag.id ? "#fff" : "var(--text)",
@@ -219,7 +226,7 @@ export function Home({
                     {note.pinned ? <Pin size={12} aria-hidden style={{ color: "var(--accent)" }} /> : null}
                   </span>
                   <span className="mt-1 block font-bold">{note.title || "Sin título"}</span>
-                  <span className="line-clamp-2 text-sm" style={{ color: "var(--dim)" }}>
+                  <span className="block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
                     {stripMarkdown(note.body).slice(0, 160)}
                   </span>
                 </button>
@@ -254,7 +261,7 @@ export function Home({
                         {bundle?.name ?? ""}
                         {isOverdue(note) ? <Bell size={11} aria-hidden style={{ color: "var(--danger)" }} /> : null}
                       </span>
-                      <span className="mt-1 line-clamp-2 block font-bold leading-snug">{note.title || "Sin título"}</span>
+                      <span className="mt-1 block overflow-hidden font-bold leading-snug" style={{ maxHeight: "2.6em" }}>{note.title || "Sin título"}</span>
                       <span className="mt-1 block text-xs" style={{ color: "var(--dim)" }}>
                         {formatDateTime(note.updatedAt)}
                       </span>
@@ -300,7 +307,7 @@ export function Home({
                 {...FIELDS.createGroup.name}
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Nombre del grupo…"
+                placeholder="Nombre del grupo"
                 className="flex-1 rounded-full px-4 py-2"
                 style={inputStyle}
               />
@@ -435,7 +442,7 @@ export function Home({
                           id={`new-subgroup-${group.id}`}
                           value={subgroupName}
                           onChange={(e) => setSubgroupName(e.target.value)}
-                          placeholder="Nombre del subgrupo…"
+                          placeholder="Nombre del subgrupo"
                           className="flex-1 rounded-full px-3 py-1.5 text-sm"
                           style={inputStyle}
                         />
@@ -449,7 +456,10 @@ export function Home({
                 {bundles.length > 0 ? (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{bundles.map(bundleCard)}</div>
                 ) : (
-                  <p className="text-sm" style={{ color: "var(--dim)" }}>
+                  <p
+                    className="rounded-2xl px-4 py-3 text-sm"
+                    style={{ color: "var(--dim)", background: "var(--surface)", border: "1px dashed var(--border)" }}
+                  >
                     Sin bundles en este grupo. Mueve uno aquí desde sus ajustes.
                   </p>
                 )}
@@ -520,7 +530,11 @@ export function Home({
       ) : null}
 
       {menuBundle ? (
-        <Sheet title={menuBundle.name} onClose={() => setMenuBundle(null)}>
+        <Sheet
+          title={menuBundle.name}
+          icon={<BundleIconView name={menuBundle.icon} size={20} color={menuBundle.color} />}
+          onClose={() => setMenuBundle(null)}
+        >
           <div className="space-y-1">
             <MenuRow label="Editar nombre, icono y color" onClick={() => { setEditBundle(menuBundle); setMenuBundle(null); }} />
             <MenuRow
@@ -556,6 +570,7 @@ export function Home({
           title={`Borrar «${confirmDelete.name}»`}
           message="Se borrará el bundle con todas sus notas y etiquetas. Esto no se puede deshacer."
           confirmLabel="Borrar bundle"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() => {
             deleteBundle.mutate({ id: confirmDelete.id });
@@ -569,6 +584,7 @@ export function Home({
           title="Borrar el grupo"
           message="El grupo se borra; sus bundles quedan sin grupo y sus subgrupos suben un nivel. Nada más se borra."
           confirmLabel="Borrar grupo"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmDeleteGroup(null)}
           onConfirm={() => {
             deleteGroup.mutate({ id: confirmDeleteGroup });
@@ -627,7 +643,7 @@ export function BundleFormSheet({
   const [error, setError] = useState("");
 
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} icon={<BundleIconView name={icon} size={20} color={color} />} onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(e) => {

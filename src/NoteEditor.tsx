@@ -6,7 +6,7 @@ import {
 ArrowLeft, Bell, Bold, BookOpen, Check, Code, Copy, Heading2, ImagePlus,
 Italic, Link2, List, ListChecks, ListOrdered, MoreVertical, Pin, Quote,
 Search, Strikethrough, Tag as TagIcon, Trash2, Archive, FolderInput,
-LayoutTemplate, Palette, X, ChevronRight, AlarmClock,
+LayoutTemplate, Palette, X, ChevronRight, AlarmClock, FileText,
 } from "lucide-react";
 import { api } from "./api";
 import {
@@ -340,7 +340,7 @@ export function NoteEditor({
                 setFindText(e.target.value);
                 setFindIndex(0);
               }}
-              placeholder="Buscar en el texto…"
+              placeholder="Buscar en el texto"
               className="flex-1 rounded-full px-4 py-2 text-sm"
               style={inputStyle}
             />
@@ -491,7 +491,7 @@ export function NoteEditor({
             {...FIELDS.createTag.name}
             value={newTagName}
             onChange={(e) => setNewTagName(e.target.value)}
-            placeholder="Etiqueta nueva…"
+            placeholder="Etiqueta nueva"
             className="flex-1 rounded-full px-4 py-2 text-sm"
             style={inputStyle}
           />
@@ -625,7 +625,7 @@ export function NoteEditor({
               <figure key={att.id} className="overflow-hidden rounded-2xl" style={{ border: "1px solid var(--border)" }}>
                 <img src={att.url} alt={`Adjunto de la nota ${title || ""}`} className="w-full" loading="lazy" />
                 <figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-xs" style={{ color: "var(--dim)" }}>
-                  <span className="truncate">{att.url.startsWith("data:") ? "Imagen guardada en la nota" : att.url}</span>
+                  <span className="break-all">{att.url.startsWith("data:") ? "Imagen guardada en la nota" : att.url}</span>
                   <button type="button" aria-label="Quitar adjunto" onClick={() => deleteAttachment.mutate({ id: att.id })} className="font-bold" style={{ color: "var(--danger)" }}>
                     Quitar
                   </button>
@@ -634,7 +634,7 @@ export function NoteEditor({
             ) : (
               <div key={att.id} className="flex items-center gap-2 rounded-2xl px-3 py-2" style={{ border: "1px solid var(--border)" }}>
                 <Link2 size={16} aria-hidden style={{ color: "var(--accent)" }} />
-                <a href={att.url} target="_blank" rel="noreferrer" className="flex-1 truncate text-sm font-semibold" style={{ color: "var(--accent)" }}>
+                <a href={att.url} target="_blank" rel="noreferrer" className="flex-1 break-all text-sm font-semibold" style={{ color: "var(--accent)" }}>
                   {att.url}
                 </a>
                 <button type="button" aria-label="Quitar adjunto" onClick={() => deleteAttachment.mutate({ id: att.id })} className="text-xs font-bold" style={{ color: "var(--danger)" }}>
@@ -665,7 +665,7 @@ export function NoteEditor({
             {...FIELDS.addAttachment.url}
             value={attachUrl}
             onChange={(e) => setAttachUrl(e.target.value)}
-            placeholder="https://…"
+            placeholder="https://"
             className="min-w-40 flex-1 rounded-full px-4 py-2 text-sm"
             style={inputStyle}
           />
@@ -689,14 +689,16 @@ export function NoteEditor({
             {attachError}
           </p>
         ) : null}
+        <p
+          className="mt-4 pt-3 text-center text-xs"
+          style={{ color: "var(--dim)", borderTop: "1px solid var(--border)" }}
+        >
+          Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}
+        </p>
       </section>
 
-      <p className="mt-4 text-center text-xs" style={{ color: "var(--dim)" }}>
-        Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}
-      </p>
-
       {menuOpen ? (
-        <Sheet title="Acciones de la nota" onClose={() => setMenuOpen(false)}>
+        <Sheet title="Acciones de la nota" icon={<FileText size={20} aria-hidden />} onClose={() => setMenuOpen(false)}>
           <div className="space-y-1">
             <MenuRow icon={<Copy size={18} aria-hidden />} label="Duplicar nota" onClick={() => { duplicateNote.mutate({ id: note.id, targetBundleId: null }); setMenuOpen(false); }} />
             <MenuRow icon={<FolderInput size={18} aria-hidden />} label="Mover o copiar a otro bundle" onClick={() => { setMenuOpen(false); setMoveOpen(true); }} />
@@ -721,7 +723,7 @@ export function NoteEditor({
       ) : null}
 
       {moveOpen ? (
-        <Sheet title="Mover o copiar" onClose={() => setMoveOpen(false)}>
+        <Sheet title="Mover o copiar" icon={<FolderInput size={20} aria-hidden />} onClose={() => setMoveOpen(false)}>
           <p className="mb-3 text-sm" style={{ color: "var(--dim)" }}>
             Elige el bundle de destino.
           </p>
@@ -756,7 +758,7 @@ export function NoteEditor({
       ) : null}
 
       {templateOpen ? (
-        <Sheet title="Guardar como plantilla" onClose={() => setTemplateOpen(false)}>
+        <Sheet title="Guardar como plantilla" icon={<LayoutTemplate size={20} aria-hidden />} onClose={() => setTemplateOpen(false)}>
           <p className="text-sm" style={{ color: "var(--dim)" }}>
             Se guardará una plantilla de bundle con esta nota, para crear bundles nuevos a partir de ella.
           </p>
@@ -791,6 +793,7 @@ export function NoteEditor({
           title="Mover a la papelera"
           message="La nota irá a la papelera. Podrás restaurarla o borrarla para siempre desde Ajustes, Papelera."
           confirmLabel="A la papelera"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmTrash(false)}
           onConfirm={() => {
             updateNote.mutate({ id: note.id, trashed: true });

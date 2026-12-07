@@ -42,7 +42,7 @@ export function RemindersPage({
             {note.reminderPersistent ? " · permanente" : ""}
             {note.reminderRepeat !== "ninguna" ? ` · se repite: ${note.reminderRepeat}` : ""}
           </span>
-          <span className="mt-0.5 block truncate font-bold" style={{ textDecoration: note.completed ? "line-through" : "none" }}>
+          <span className="mt-0.5 block font-bold" style={{ textDecoration: note.completed ? "line-through" : "none" }}>
             {note.title || "Sin título"}
           </span>
           <span className="flex items-center gap-1 text-sm font-bold" style={{ color: isOverdue(note) ? "var(--danger)" : "var(--dim)" }}>
@@ -71,7 +71,10 @@ export function RemindersPage({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-28">
-      <header className="pt-5">
+      <header
+        className="mt-5 rounded-3xl p-4"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
         <h1 className="flex items-center gap-2 text-2xl font-extrabold">
           <Bell size={24} aria-hidden style={{ color: "var(--accent)" }} /> Avisos
         </h1>
@@ -122,13 +125,18 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
       <button type="button" onClick={onBack} className="mt-3 flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
         <ArrowLeft size={20} aria-hidden /> Ajustes
       </button>
-      <h1 className="mt-2 flex items-center gap-2 text-2xl font-extrabold">
-        <Trash2 size={24} aria-hidden style={{ color: "var(--accent)" }} /> Papelera
-      </h1>
-      <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
-        Las notas de tus bundles llegan aquí al borrarlas. Restaurarlas las devuelve a su bundle; borrarlas aquí es
-        para siempre.
-      </p>
+      <header
+        className="mt-2 rounded-3xl p-4"
+        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
+      >
+        <h1 className="flex items-center gap-2 text-2xl font-extrabold">
+          <Trash2 size={24} aria-hidden style={{ color: "var(--accent)" }} /> Papelera
+        </h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
+          Las notas de tus bundles llegan aquí al borrarlas. Restaurarlas las devuelve a su bundle; borrarlas aquí es
+          para siempre.
+        </p>
+      </header>
       {trashed.length > 0 ? (
         <>
           <button type="button" onClick={() => setConfirmEmpty(true)} className="mt-4 rounded-full px-4 py-2 font-bold text-white" style={{ background: "var(--danger)" }}>
@@ -140,7 +148,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
               return (
                 <div key={note.id} className="flex items-center gap-2 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold">{note.title || "Sin título"}</p>
+                    <p className="font-bold">{note.title || "Sin título"}</p>
                     <p className="text-xs" style={{ color: "var(--dim)" }}>
                       De {bundle?.name ?? "un bundle borrado"}
                     </p>
@@ -166,6 +174,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
           title="Vaciar la papelera"
           message={`Se borrarán para siempre ${trashed.length} nota${trashed.length === 1 ? "" : "s"}. No se puede deshacer.`}
           confirmLabel="Vaciar"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmEmpty(false)}
           onConfirm={() => {
             emptyTrash.mutate({});
@@ -178,6 +187,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
           title="Borrar para siempre"
           message="Esta nota se borrará de forma permanente."
           confirmLabel="Borrar"
+          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmOne(null)}
           onConfirm={() => {
             deleteForever.mutate({ id: confirmOne });

@@ -39,11 +39,13 @@ export function Sheet({
   onClose,
   children,
   wide,
+  icon,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  icon?: ReactNode;
 }) {
   return (
     <div
@@ -59,7 +61,18 @@ export function Sheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-extrabold">{title}</h2>
+          <h2 className="flex items-center gap-2.5 text-lg font-extrabold">
+            {icon ? (
+              <span
+                className="flex items-center justify-center rounded-full p-2"
+                style={{ background: "var(--surface-alt)", color: "var(--accent)" }}
+                aria-hidden
+              >
+                {icon}
+              </span>
+            ) : null}
+            {title}
+          </h2>
           <button
             type="button"
             aria-label="Cerrar"
@@ -82,12 +95,14 @@ export function Confirm({
   confirmLabel,
   onConfirm,
   onCancel,
+  icon,
 }: {
   title: string;
   message: string;
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  icon?: ReactNode;
 }) {
   return (
     <div
@@ -100,7 +115,18 @@ export function Confirm({
         className="sheet-in w-full max-w-sm rounded-3xl p-5"
         style={{ background: "var(--surface)", color: "var(--text)" }}
       >
-        <h2 className="text-lg font-extrabold">{title}</h2>
+        <h2 className="flex items-center gap-2.5 text-lg font-extrabold">
+          {icon ? (
+            <span
+              className="flex items-center justify-center rounded-full p-2"
+              style={{ background: "var(--surface-alt)", color: "var(--danger)" }}
+              aria-hidden
+            >
+              {icon}
+            </span>
+          ) : null}
+          {title}
+        </h2>
         <p className="mt-2 text-sm" style={{ color: "var(--dim)" }}>
           {message}
         </p>

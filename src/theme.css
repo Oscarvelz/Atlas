@@ -1,0 +1,122 @@
+@import url('https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Roboto+Mono:wght@400;600&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+}
+
+.app-root {
+  --bg: #faf6ef;
+  --surface: #fffdf8;
+  --surface-alt: #f3ecdf;
+  --text: #2a241d;
+  --dim: #7a6f5f;
+  --border: #e4dac8;
+  --accent: #b6491f;
+  --accent-soft: #f6e3d7;
+  --sage: #5f7a5a;
+  --danger: #b3352b;
+  --radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+.app-root[data-theme="oscuro"] {
+  --bg: #1d1a16;
+  --surface: #292420;
+  --surface-alt: #332c25;
+  --text: #f0e9dc;
+  --dim: #a89a85;
+  --border: #453b30;
+  --accent: #e07a4a;
+  --accent-soft: #453025;
+  --sage: #93b18c;
+  --danger: #e07a6a;
+}
+
+.app-root[data-theme="oled"] {
+  --bg: #000000;
+  --surface: #101010;
+  --surface-alt: #1a1a1a;
+  --text: #f2ede3;
+  --dim: #9a9184;
+  --border: #2a2a2a;
+  --accent: #e07a4a;
+  --accent-soft: #2b1c12;
+  --sage: #93b18c;
+  --danger: #e07a6a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-root[data-theme="sistema"] {
+    --bg: #1d1a16;
+    --surface: #292420;
+    --surface-alt: #332c25;
+    --text: #f0e9dc;
+    --dim: #a89a85;
+    --border: #453b30;
+    --accent: #e07a4a;
+    --accent-soft: #453025;
+    --sage: #93b18c;
+    --danger: #e07a6a;
+  }
+}
+
+.font-redonda { font-family: "Nunito", ui-rounded, system-ui, sans-serif; }
+.font-clasica { font-family: Georgia, "Times New Roman", serif; }
+.font-mono { font-family: "Roboto Mono", ui-monospace, monospace; }
+
+.md-body { font-size: var(--note-size, 16px); line-height: var(--note-leading, 1.6); overflow-wrap: break-word; }
+.md-body h1 { font-size: 1.45em; font-weight: 800; margin: 0.7em 0 0.35em; }
+.md-body h2 { font-size: 1.25em; font-weight: 800; margin: 0.7em 0 0.3em; }
+.md-body h3 { font-size: 1.1em; font-weight: 700; margin: 0.6em 0 0.25em; }
+.md-body h4 { font-size: 1em; font-weight: 700; margin: 0.6em 0 0.25em; }
+.md-body p { margin: 0.35em 0; }
+.md-body ul, .md-body ol { padding-left: 1.4em; margin: 0.35em 0; }
+.md-body ul { list-style: disc; }
+.md-body ol { list-style: decimal; }
+.md-body li { margin: 0.15em 0; }
+.md-body ul.task-list { list-style: none; padding-left: 0.2em; }
+.md-body blockquote { border-left: 3px solid var(--accent); margin: 0.5em 0; padding-left: 0.8em; color: var(--dim); }
+.md-body code { background: var(--surface-alt); padding: 0.1em 0.35em; border-radius: 5px; font-family: "Roboto Mono", ui-monospace, monospace; font-size: 0.88em; }
+.md-body pre { background: var(--surface-alt); padding: 0.8em; border-radius: 10px; overflow-x: auto; margin: 0.5em 0; }
+.md-body pre code { background: transparent; padding: 0; }
+.md-body a { color: var(--accent); text-decoration: underline; }
+.md-body hr { border: none; border-top: 1px solid var(--border); margin: 0.9em 0; }
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+@keyframes wheel-in {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+.wheel-in { animation: wheel-in 180ms ease-out; }
+
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sheet-in { animation: sheet-in 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel-in, .sheet-in { animation: none; }
+}

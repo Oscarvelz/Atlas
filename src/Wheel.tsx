@@ -39,11 +39,28 @@ export function Wheel({
   const rInner = 92;
   const step = 360 / Math.max(options.length, 1);
   const gap = options.length > 1 ? 1.6 : 0;
-  const shortTitle = title.length > 26 ? `${title.slice(0, 25)}…` : title;
+  // El título del centro va completo: si es largo se parte en dos líneas
+  // por una palabra y se achica la letra; nunca se corta con puntos.
+  const titleWords = title.split(/\s+/).filter(Boolean);
+  let titleLines = [title];
+  if (title.length > 18 && titleWords.length > 1) {
+    let best = 1;
+    let bestDiff = Infinity;
+    for (let i = 1; i < titleWords.length; i++) {
+      const a = titleWords.slice(0, i).join(" ").length;
+      const b = titleWords.slice(i).join(" ").length;
+      if (Math.abs(a - b) < bestDiff) {
+        bestDiff = Math.abs(a - b);
+        best = i;
+      }
+    }
+    titleLines = [titleWords.slice(0, best).join(" "), titleWords.slice(best).join(" ")];
+  }
+  const titleSize = titleLines.length > 1 ? 11.5 : title.length > 18 ? 10 : 12.5;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-black/65 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Rueda de formatos para ${title}`}
@@ -94,14 +111,24 @@ export function Wheel({
             );
           })}
           <circle cx={cx} cy={cy} r={rInner - 4} fill="var(--surface)" stroke="var(--border)" strokeWidth="1.5" />
-          <text x={cx} y={cy - 14} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--accent)">
+          <text x={cx} y={cy - (titleLines.length > 1 ? 24 : 14)} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--accent)">
             RUEDA
           </text>
-          <text x={cx} y={cy + 6} textAnchor="middle" fontSize="12.5" fontWeight="800" fill="var(--text)">
-            {shortTitle}
-          </text>
+          {titleLines.map((line, i) => (
+            <text
+              key={i}
+              x={cx}
+              y={cy + (titleLines.length > 1 ? -4 + i * 15 : 6)}
+              textAnchor="middle"
+              fontSize={titleSize}
+              fontWeight="800"
+              fill="var(--text)"
+            >
+              {line}
+            </text>
+          ))}
           {subtitle ? (
-            <text x={cx} y={cy + 24} textAnchor="middle" fontSize="10.5" fill="var(--dim)">
+            <text x={cx} y={cy + (titleLines.length > 1 ? 30 : 24)} textAnchor="middle" fontSize="10.5" fill="var(--dim)">
               {subtitle}
             </text>
           ) : null}
@@ -116,7 +143,11 @@ export function Wheel({
           <X size={20} aria-hidden />
         </button>
       </div>
-      <p className="absolute bottom-6 left-0 right-0 text-center text-sm text-white/85">
+      <p
+        className="max-w-xs rounded-3xl px-4 py-2 text-center text-sm font-semibold shadow"
+        style={{ background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" }}
+        onClick={(e) => e.stopPropagation()}
+      >
         Toca un formato para convertir y descargar. Toca fuera para cerrar.
       </p>
     </div>

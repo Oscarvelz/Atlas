@@ -264,7 +264,7 @@ export function Toggle({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-6 w-6 shrink-0 accent-[#b6491f]"
+        className="h-6 w-6 shrink-0 accent-[var(--accent)]"
       />
     </label>
   );

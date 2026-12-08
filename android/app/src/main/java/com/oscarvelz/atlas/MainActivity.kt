@@ -33,6 +33,8 @@ import java.io.FileOutputStream
  * La web habla con el shell por window.AtlasNative (detectado por presencia;
  * en el navegador ese objeto no existe):
  *  - version()
+ *  - setChrome(hex): pinta las franjas de la cáscara (estado y navegación)
+ *    con el color de fondo de la web, para que sigan a su tema.
  *  - saveFile(name, base64, mime): guarda en Descargas un archivo que la web
  *    generó. Las descargas blob: de la rueda de formatos no pasan por el
  *    DownloadListener del WebView, así que el shell inyecta un gancho que las
@@ -99,8 +101,16 @@ class MainActivity : Activity() {
             WindowInsets.CONSUMED
         }
         setContentView(root)
-        statusBg.setBackgroundColor(Color.parseColor("#FAF6EF"))
-        root.setBackgroundColor(Color.parseColor("#FAF6EF"))
+        // Color de arranque de las franjas: sigue al modo noche del sistema
+        // hasta que la web imponga el suyo por el puente (setChrome), porque
+        // el tema de Atlas puede ser claro, oscuro u OLED sin importar el
+        // sistema. Sin esto, la franja de navegación quedaba crema (#FAF6EF)
+        // bajo la app en oscuro: la barra blanca que Oscar cazó.
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val chrome0 = Color.parseColor(if (night) "#1D1A16" else "#FAF6EF")
+        statusBg.setBackgroundColor(chrome0)
+        root.setBackgroundColor(chrome0)
 
         web.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true; databaseEnabled = true
@@ -132,7 +142,9 @@ class MainActivity : Activity() {
             }
             override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (!r.isForMainFrame) return
-                v.loadDataWithBaseURL(home, "<html><head><meta name=viewport content='width=device-width'></head>" +
+                v.loadDataWithBaseURL(home, "<html><head><meta name=viewport content='width=device-width'><style>" +
+                    "@media (prefers-color-scheme: dark){body{background:#1D1A16 !important;color:#F0E9DC !important}}" +
+                    "</style></head>" +
                     "<body style=\"background:#FAF6EF;color:#2A241D;font:18px sans-serif;padding:32px;line-height:1.5\">" +
                     "<p>Atlas necesita internet la primera vez que abre; después funciona sin conexión.</p>" +
                     "<p><a style=\"color:#B6491F\" href=\"$home\">Intentar de nuevo</a></p></body></html>", "text/html", "utf-8", null)
@@ -204,6 +216,18 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+
+        /** La web manda el color de su fondo (--bg) y las franjas de la
+         *  cáscara (estado y navegación) se pintan de ese color. */
+        @JavascriptInterface fun setChrome(hex: String) {
+            if (!trusted) return
+            if (!Regex("^#[0-9a-fA-F]{6}$").matches(hex.trim())) return
+            val c = Color.parseColor(hex.trim())
+            runOnUiThread {
+                root.setBackgroundColor(c)
+                statusBg.setBackgroundColor(c)
+            }
+        }
 
         @JavascriptInterface fun saveFile(name: String, base64: String, mime: String) {
             if (!trusted) return

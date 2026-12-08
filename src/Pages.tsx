@@ -283,7 +283,7 @@ export function SettingsPage({
             step={1}
             value={textSize}
             onChange={(e) => set("textSize", e.target.value)}
-            className="w-full accent-[#b6491f]"
+            className="w-full accent-[var(--accent)]"
           />
           <label className="mt-2 block text-sm font-bold" htmlFor="set-leading">Altura de línea</label>
           <select id="set-leading" value={lineHeight} onChange={(e) => set("lineHeight", e.target.value)} className="mt-1 w-full rounded-xl px-3 py-2" style={inputStyle}>
@@ -302,7 +302,7 @@ export function SettingsPage({
           <p className="mb-3 text-sm" style={{ color: "var(--dim)" }}>
             Disponibles en todos los bundles: sirven para mover y encontrar contenido entre bundles.
           </p>
-          <TagManager state={state} bundleId={null} heading="Etiquetas globales" />
+          <TagManager state={state} bundleId={null} />
         </div>
       </section>
 

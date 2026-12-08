@@ -83,6 +83,31 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // La cáscara de Android pinta sus franjas (la de estado arriba y la de
+  // navegación abajo, fuera de la web) con el color que la web le pasa por
+  // el puente: así esas franjas siguen al tema elegido y nunca queda una
+  // barra clara bajo la app en modo oscuro. En el navegador no hay puente
+  // y solo se ajusta el color del tema del propio navegador.
+  useEffect(() => {
+    const sync = () => {
+      const el = document.querySelector(".app-root");
+      if (!el) return;
+      const bg = getComputedStyle(el).getPropertyValue("--bg").trim();
+      if (!bg) return;
+      const w = window as unknown as { AtlasNative?: { setChrome?: (c: string) => void } };
+      try {
+        w.AtlasNative?.setChrome?.(bg);
+      } catch {
+        // Sin puente: nada que pintar fuera de la web.
+      }
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+    };
+    sync();
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [theme]);
+
   const goTab = (name: Screen["name"]) => {
     const hash =
       name === "bandeja"

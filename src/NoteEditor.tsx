@@ -534,44 +534,48 @@ export function NoteEditor({
             Sin recordatorio. Los avisos se ven dentro de la app, en la pestaña Avisos.
           </p>
         )}
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={() => quickReminder("manana")} className="rounded-full px-3 py-2 text-sm font-bold" style={ghostBtn}>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => quickReminder("manana")} className="flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             Mañana
           </button>
-          <button type="button" onClick={() => quickReminder("manana-hora")} className="rounded-full px-3 py-2 text-sm font-bold" style={ghostBtn}>
+          <button type="button" onClick={() => quickReminder("manana-hora")} className="flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             Mañana a esta hora
           </button>
-          <button type="button" onClick={() => quickReminder("semana")} className="rounded-full px-3 py-2 text-sm font-bold" style={ghostBtn}>
+          <button type="button" onClick={() => quickReminder("semana")} className="col-span-2 flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             La semana que viene
           </button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label className="text-sm font-semibold" htmlFor="reminder-at">Fecha y hora</label>
-          <input
-            id="reminder-at"
-            type="datetime-local"
-            value={reminderDateValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              updateNote.mutate({ id: note.id, reminderAt: v ? new Date(v).getTime() : null });
-            }}
-            className="rounded-lg px-2 py-1.5 text-sm"
-            style={inputStyle}
-          />
-          <label className="text-sm font-semibold" htmlFor="reminder-repeat">Repetir</label>
-          <select
-            id="reminder-repeat"
-            value={note.reminderRepeat}
-            onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })}
-            className="rounded-lg px-2 py-1.5 text-sm"
-            style={inputStyle}
-          >
-            <option value="ninguna">Ninguna</option>
-            <option value="diaria">Diaria</option>
-            <option value="semanal">Semanal</option>
-            <option value="mensual">Mensual</option>
-            <option value="anual">Anual</option>
-          </select>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <span className="flex items-center gap-2">
+            <label className="text-sm font-semibold" htmlFor="reminder-at">Fecha y hora</label>
+            <input
+              id="reminder-at"
+              type="datetime-local"
+              value={reminderDateValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                updateNote.mutate({ id: note.id, reminderAt: v ? new Date(v).getTime() : null });
+              }}
+              className="rounded-lg px-2 py-1.5 text-sm"
+              style={inputStyle}
+            />
+          </span>
+          <span className="flex items-center gap-2">
+            <label className="text-sm font-semibold" htmlFor="reminder-repeat">Repetir</label>
+            <select
+              id="reminder-repeat"
+              value={note.reminderRepeat}
+              onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })}
+              className="rounded-lg px-2 py-1.5 text-sm"
+              style={inputStyle}
+            >
+              <option value="ninguna">Ninguna</option>
+              <option value="diaria">Diaria</option>
+              <option value="semanal">Semanal</option>
+              <option value="mensual">Mensual</option>
+              <option value="anual">Anual</option>
+            </select>
+          </span>
         </div>
         <Toggle
           label="Recordatorio permanente"
@@ -583,8 +587,8 @@ export function NoteEditor({
           <button
             type="button"
             onClick={() => updateNote.mutate({ id: note.id, reminderAt: null })}
-            className="mt-1 text-sm font-bold"
-            style={{ color: "var(--danger)" }}
+            className="mt-3 rounded-full px-4 py-2 text-sm font-bold"
+            style={{ background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }}
           >
             Quitar recordatorio
           </button>

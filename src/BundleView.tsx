@@ -347,7 +347,7 @@ export function BundleView({
                 type="checkbox"
                 checked={showArchived}
                 onChange={(e) => setShowArchived(e.target.checked)}
-                className="h-5 w-5 accent-[#b6491f]"
+                className="h-5 w-5 accent-[var(--accent)]"
               />
               Ver archivadas
             </label>
@@ -664,7 +664,7 @@ function NoteCard({
               checked={note.completed}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => onToggleComplete(e.target.checked)}
-              className="mt-1 h-5 w-5 shrink-0 accent-[#5f7a5a]"
+              className="mt-1 h-5 w-5 shrink-0 accent-[var(--sage)]"
             />
           ) : null}
           <h3
@@ -879,11 +879,11 @@ function BatchSheet({
       />
       <div className="mt-3 space-y-1" role="radiogroup" aria-label="Crear cada pieza como">
         <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="radio" name="batch-mode" checked={asTitle} onChange={() => setAsTitle(true)} className="h-5 w-5 accent-[#b6491f]" />
+          <input type="radio" name="batch-mode" checked={asTitle} onChange={() => setAsTitle(true)} className="h-5 w-5 accent-[var(--accent)]" />
           Cada pieza como título de la nota
         </label>
         <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="radio" name="batch-mode" checked={!asTitle} onChange={() => setAsTitle(false)} className="h-5 w-5 accent-[#b6491f]" />
+          <input type="radio" name="batch-mode" checked={!asTitle} onChange={() => setAsTitle(false)} className="h-5 w-5 accent-[var(--accent)]" />
           Cada pieza como cuerpo de la nota
         </label>
       </div>

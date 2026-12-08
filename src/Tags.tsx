@@ -15,7 +15,7 @@ export function TagManager({
 }: {
   state: State;
   bundleId: number | null;
-  heading: string;
+  heading?: string;
 }) {
   const createTag = useMut((args: Parameters<typeof api.createTag>[0]) => api.createTag(args));
   const updateTag = useMut((args: Parameters<typeof api.updateTag>[0]) => api.updateTag(args));
@@ -40,7 +40,7 @@ export function TagManager({
 
   return (
     <section>
-      <h3 className="text-sm font-extrabold">{heading}</h3>
+      {heading ? <h3 className="text-sm font-extrabold">{heading}</h3> : null}
       <div className="mt-3 space-y-3">
         {tags.map((tag) => (
           <TagRow

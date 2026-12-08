@@ -70,9 +70,9 @@ export function RemindersPage({
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-28">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
       <header
-        className="mt-5 rounded-3xl p-4"
+        className="mt-3 rounded-3xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h1 className="flex items-center gap-2 text-2xl font-extrabold">
@@ -121,7 +121,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
   const [confirmOne, setConfirmOne] = useState<number | null>(null);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-28">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
       <button type="button" onClick={onBack} className="mt-3 flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
         <ArrowLeft size={20} aria-hidden /> Ajustes
       </button>
@@ -249,7 +249,7 @@ export function SettingsPage({
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8 px-4 pb-28">
+    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-24">
       <header className="pt-5">
         <h1 className="text-2xl font-extrabold">Ajustes</h1>
       </header>

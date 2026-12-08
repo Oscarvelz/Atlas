@@ -230,7 +230,7 @@ export function BundleView({
   }, [visibleNotes, bundleTags]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-28">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-24">
       <div className="pt-3">
         <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
           <ArrowLeft size={20} aria-hidden /> Bundles
@@ -260,7 +260,7 @@ export function BundleView({
         </div>
       </header>
 
-      <div className="mt-4 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() =>
@@ -269,27 +269,27 @@ export function BundleView({
               { onSuccess: (r) => onOpenNote(r.id) },
             )
           }
-          className="col-span-2 flex min-h-[3rem] items-center justify-center gap-1.5 rounded-2xl px-4 py-2 font-bold text-white"
+          className="col-span-2 flex min-h-[2.75rem] items-center justify-center gap-1.5 rounded-2xl px-4 py-2 font-bold text-white"
           style={primaryBtn}
         >
           <Plus size={18} aria-hidden /> Nota nueva
         </button>
-        <button type="button" onClick={() => setBatchOpen(true)} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+        <button type="button" onClick={() => setBatchOpen(true)} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
           <Layers size={17} aria-hidden /> Crear muchas
         </button>
         <button
           type="button"
           aria-pressed={boardMode}
           onClick={() => setBoardMode(!boardMode)}
-          className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold"
+          className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold"
           style={boardMode ? primaryBtn : ghostBtn}
         >
           <KanbanSquare size={17} aria-hidden /> Tablero
         </button>
-        <button type="button" onClick={() => setWheelTarget("bundle")} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+        <button type="button" onClick={() => setWheelTarget("bundle")} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
           <CircleDot size={17} aria-hidden /> Rueda
         </button>
-        <button type="button" aria-label="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="flex min-h-[3rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
+        <button type="button" aria-label="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
           <Settings2 size={17} aria-hidden /> Ajustes
         </button>
       </div>
@@ -643,7 +643,7 @@ function NoteCard({
   const excerpt = stripMarkdown(note.body).slice(0, compact ? 90 : 220);
   return (
     <article
-      className="relative rounded-3xl p-4"
+      className="relative rounded-3xl p-3"
       style={{
         background: note.color && bundle.coloredNotes ? note.color : "var(--surface)",
         border: "1px solid var(--border)",

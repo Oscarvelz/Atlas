@@ -56,7 +56,7 @@ export function Sheet({
       onClick={onClose}
     >
       <div
-        className={`sheet-in max-h-[88vh] w-full overflow-y-auto rounded-t-3xl p-5 pb-8 sm:rounded-3xl ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}
+        className={`sheet-in max-h-[88vh] w-full overflow-y-auto rounded-t-3xl p-4 pb-6 sm:rounded-3xl ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}
         style={{ background: "var(--surface)", color: "var(--text)" }}
         onClick={(e) => e.stopPropagation()}
       >

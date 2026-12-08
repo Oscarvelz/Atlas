@@ -166,7 +166,7 @@ export function Tray() {
   const firstLine = text.split("\n").find((l) => l.trim())?.trim().slice(0, 60) ?? "Texto desechable";
 
   const chipCell =
-    "flex min-h-[3.25rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold disabled:opacity-40";
+    "flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold disabled:opacity-40";
 
   const transformGroup = (title: string, items: Transform[]) => (
     <div key={title}>
@@ -191,13 +191,13 @@ export function Tray() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-28">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
       <header
-        className="mt-5 rounded-3xl p-4"
+        className="mt-3 rounded-3xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold">
-          <Eraser size={24} aria-hidden style={{ color: "var(--accent)" }} /> Bandeja desechable
+        <h1 className="flex items-center gap-2 text-[22px] font-extrabold">
+          <Eraser size={22} aria-hidden style={{ color: "var(--accent)" }} /> Bandeja desechable
         </h1>
         <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
           Solo para formato: pega un texto, límpialo con un toque, conviértelo con la rueda y cópialo fuera.
@@ -206,7 +206,7 @@ export function Tray() {
       </header>
 
       <div
-        className="mt-4 overflow-hidden rounded-3xl"
+        className="mt-3 overflow-hidden rounded-3xl"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <label className="sr-only" htmlFor="tray-text">Texto desechable</label>
@@ -220,11 +220,11 @@ export function Tray() {
             setText(e.target.value);
           }}
           placeholder="Pega o escribe el texto aquí"
-          className="md-body min-h-[30vh] w-full p-4 outline-none"
+          className="md-body min-h-[22vh] w-full p-3 outline-none"
           style={{ background: "transparent", color: "var(--text)" }}
         />
         <p
-          className="px-4 py-2 text-right text-xs font-bold"
+          className="px-3 py-1.5 text-right text-xs font-bold"
           style={{ color: "var(--dim)", borderTop: "1px solid var(--border)" }}
         >
           {counts.chars} caracteres · {counts.words} palabras · {counts.lines} líneas
@@ -233,39 +233,39 @@ export function Tray() {
 
       <section
         aria-label="Cambios de formato de un toque"
-        className="mt-4 rounded-3xl p-4"
+        className="mt-3 rounded-3xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           CAMBIOS DE UN TOQUE
         </h2>
-        <div className="mt-3 flex flex-col gap-4">
+        <div className="mt-2.5 flex flex-col gap-3">
           {transformGroup("Texto", TEXT_TRANSFORMS)}
           {transformGroup("Líneas", LINE_TRANSFORMS)}
         </div>
-        <div className="mt-4 flex gap-2" style={{ borderTop: "1px solid var(--border)", paddingTop: "1rem" }}>
+        <div className="mt-3 flex gap-2" style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
           <button
             type="button"
             onClick={restoreOriginal}
             disabled={past.length === 0}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-40"
+            className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold disabled:opacity-40"
             style={{ background: "color-mix(in srgb, var(--accent) 16%, transparent)", color: "var(--accent)" }}
           >
-            <RotateCcw size={16} aria-hidden /> Restaurar original
+            <RotateCcw size={15} aria-hidden /> Restaurar original
           </button>
           <button
             type="button"
             onClick={undoLast}
             disabled={past.length === 0}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-40"
+            className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold disabled:opacity-40"
             style={ghostBtn}
           >
-            <Undo2 size={16} aria-hidden /> Deshacer
+            <Undo2 size={15} aria-hidden /> Deshacer
           </button>
         </div>
       </section>
 
-      <section className="mt-4 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Search size={15} aria-hidden /> Buscar y reemplazar
         </h2>
@@ -287,7 +287,7 @@ export function Tray() {
 
       <section
         aria-label="Acciones de la bandeja"
-        className="mt-4 rounded-3xl p-4"
+        className="mt-3 rounded-3xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <div className="flex flex-wrap gap-2">

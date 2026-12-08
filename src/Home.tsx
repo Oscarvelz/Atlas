@@ -162,9 +162,9 @@ export function Home({
   );
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-28">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-24">
       <div className="pt-4">
-        <div className="mb-3 flex items-center gap-2.5 px-1">
+        <div className="mb-2 flex items-center gap-2.5 px-1">
           <img src="./icon-192.png" alt="" className="h-10 w-10 rounded-2xl" />
           <span className="text-xl font-extrabold">Atlas</span>
           <span className="text-sm" style={{ color: "var(--dim)" }}>
@@ -242,7 +242,7 @@ export function Home({
       ) : (
         <>
           {recentNotes.length > 0 ? (
-            <section className="mt-6">
+            <section className="mt-5">
               <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
                 RECIENTES
               </h2>
@@ -272,7 +272,7 @@ export function Home({
             </section>
           ) : null}
 
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" onClick={() => setCreateOpen(true)} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold text-white" style={primaryBtn}>
               <Plus size={18} aria-hidden /> Bundle nuevo
             </button>
@@ -325,7 +325,7 @@ export function Home({
           {orderedGroups.map(({ group, depth }) => {
             const bundles = activeBundles.filter((b) => b.groupId === group.id);
             return (
-              <section key={group.id} className={depth ? "mt-5" : "mt-7"} style={depth ? { marginLeft: 20 } : undefined}>
+              <section key={group.id} className="mt-5" style={depth ? { marginLeft: 20 } : undefined}>
                 <div className="flex items-center gap-2">
                   <h2 className={`flex-1 font-extrabold ${depth ? "text-base" : "text-lg"}`}>{group.name}</h2>
                   <button
@@ -468,7 +468,7 @@ export function Home({
           })}
 
           {activeBundles.some((b) => b.groupId === null) || state.groups.length === 0 ? (
-            <section className="mt-7">
+            <section className="mt-5">
               {state.groups.length > 0 ? (
                 <h2 className="mb-3 text-lg font-extrabold">Sin grupo</h2>
               ) : null}

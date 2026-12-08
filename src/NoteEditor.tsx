@@ -271,8 +271,8 @@ export function NoteEditor({
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-28">
-      <div className="sticky top-0 z-20 -mx-4 px-4 pt-3 pb-2" style={{ background: "var(--bg)" }}>
+    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
+      <div className="sticky top-0 z-20 -mx-4 px-4 pt-2 pb-1.5" style={{ background: "var(--bg)" }}>
         <div className="flex items-center gap-1">
           <button type="button" onClick={onBack} aria-label="Volver al bundle" className="flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
             <ArrowLeft size={20} aria-hidden /> {bundle.name}
@@ -355,7 +355,7 @@ export function NoteEditor({
       </div>
 
       {reading ? (
-        <article className="rounded-3xl p-5" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <article className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <h1 className="text-2xl font-extrabold">{title || "Sin título"}</h1>
           <div
             className="md-body mt-3"
@@ -364,7 +364,7 @@ export function NoteEditor({
         </article>
       ) : (
         <div
-          className="rounded-3xl p-4"
+          className="rounded-3xl p-3"
           style={{
             background: note.color && bundle.coloredNotes ? note.color : "var(--surface)",
             border: "1px solid var(--border)",
@@ -401,7 +401,7 @@ export function NoteEditor({
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Escribe aquí. Puedes usar negritas con **así**, listas y casillas."
-            className="md-body mt-2 min-h-[38vh] w-full resize-y bg-transparent outline-none"
+            className="md-body mt-2 min-h-[30vh] w-full resize-y bg-transparent outline-none"
             style={{ fontSize: "var(--note-size, 16px)" }}
           />
         </div>
@@ -438,7 +438,7 @@ export function NoteEditor({
       ) : null}
 
       {/* Tags */}
-      <section className="mt-5 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <TagIcon size={16} aria-hidden /> Etiquetas
         </h2>
@@ -518,7 +518,7 @@ export function NoteEditor({
       </section>
 
       {/* Reminder */}
-      <section className="mt-4 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Bell size={16} aria-hidden /> Recordatorio
         </h2>
@@ -535,13 +535,13 @@ export function NoteEditor({
           </p>
         )}
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => quickReminder("manana")} className="flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
+          <button type="button" onClick={() => quickReminder("manana")} className="flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             Mañana
           </button>
-          <button type="button" onClick={() => quickReminder("manana-hora")} className="flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
+          <button type="button" onClick={() => quickReminder("manana-hora")} className="flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             Mañana a esta hora
           </button>
-          <button type="button" onClick={() => quickReminder("semana")} className="col-span-2 flex min-h-[2.75rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
+          <button type="button" onClick={() => quickReminder("semana")} className="col-span-2 flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
             La semana que viene
           </button>
         </div>
@@ -596,7 +596,7 @@ export function NoteEditor({
       </section>
 
       {/* Attachments */}
-      <section className="mt-4 rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <ImagePlus size={16} aria-hidden /> Adjuntos
         </h2>

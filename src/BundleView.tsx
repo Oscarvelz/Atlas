@@ -297,7 +297,7 @@ export function BundleView({
       {!boardMode ? (
         <>
           <div
-            className="mt-4 rounded-3xl p-3"
+            className="mt-4 rounded-2xl p-3"
             style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -409,7 +409,7 @@ export function BundleView({
           </div>
 
           {visibleNotes.length === 0 ? (
-            <div className="mt-10 rounded-3xl p-8 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
+            <div className="mt-10 rounded-2xl p-6 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
               <p className="font-bold">Este bundle está vacío.</p>
               <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
                 Crea tu primera nota con el botón «Nota nueva» o pega una lista con «Crear muchas».
@@ -643,7 +643,7 @@ function NoteCard({
   const excerpt = stripMarkdown(note.body).slice(0, compact ? 90 : 220);
   return (
     <article
-      className="relative rounded-3xl p-3"
+      className="relative rounded-2xl p-3"
       style={{
         background: note.color && bundle.coloredNotes ? note.color : "var(--surface)",
         border: "1px solid var(--border)",
@@ -772,7 +772,7 @@ function BoardColumn({
   const [over, setOver] = useState(false);
   return (
     <section
-      className="flex w-64 shrink-0 flex-col rounded-3xl p-3"
+      className="flex w-64 shrink-0 flex-col rounded-2xl p-3"
       style={{ background: "var(--surface)", border: over ? "2px dashed var(--accent)" : "1px solid var(--border)" }}
       onDragOver={(e) => {
         e.preventDefault();

@@ -193,7 +193,7 @@ export function Tray() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-24">
       <header
-        className="mt-3 rounded-3xl p-3"
+        className="mt-3 rounded-2xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h1 className="flex items-center gap-2 text-[22px] font-extrabold">
@@ -206,7 +206,7 @@ export function Tray() {
       </header>
 
       <div
-        className="mt-3 overflow-hidden rounded-3xl"
+        className="mt-3 overflow-hidden rounded-2xl"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <label className="sr-only" htmlFor="tray-text">Texto desechable</label>
@@ -233,7 +233,7 @@ export function Tray() {
 
       <section
         aria-label="Cambios de formato de un toque"
-        className="mt-3 rounded-3xl p-3"
+        className="mt-3 rounded-2xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
@@ -265,7 +265,7 @@ export function Tray() {
         </div>
       </section>
 
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Search size={15} aria-hidden /> Buscar y reemplazar
         </h2>
@@ -287,7 +287,7 @@ export function Tray() {
 
       <section
         aria-label="Acciones de la bandeja"
-        className="mt-3 rounded-3xl p-3"
+        className="mt-3 rounded-2xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <div className="flex flex-wrap gap-2">

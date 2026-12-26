@@ -72,7 +72,7 @@ export function RemindersPage({
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-24">
       <header
-        className="mt-3 rounded-3xl p-3"
+        className="mt-3 rounded-2xl p-3"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h1 className="flex items-center gap-2 text-2xl font-extrabold">
@@ -98,7 +98,7 @@ export function RemindersPage({
         {upcoming.length > 0 ? (
           <div className="space-y-2">{upcoming.map(row)}</div>
         ) : (
-          <p className="rounded-3xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
+          <p className="rounded-2xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
             No hay recordatorios próximos. Pon uno desde cualquier nota, en su sección «Recordatorio».
           </p>
         )}
@@ -126,7 +126,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
         <ArrowLeft size={20} aria-hidden /> Ajustes
       </button>
       <header
-        className="mt-2 rounded-3xl p-4"
+        className="mt-2 rounded-2xl p-4"
         style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
       >
         <h1 className="flex items-center gap-2 text-2xl font-extrabold">
@@ -165,7 +165,7 @@ export function TrashPage({ state, onBack }: { state: State; onBack: () => void 
           </div>
         </>
       ) : (
-        <p className="mt-6 rounded-3xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
+        <p className="mt-6 rounded-2xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
           La papelera está vacía.
         </p>
       )}
@@ -258,7 +258,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           ASPECTO
         </h2>
-        <div className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <label className="block text-sm font-bold" htmlFor="set-theme">Tema</label>
           <select id="set-theme" value={theme} onChange={(e) => set("theme", e.target.value)} className="mt-1 w-full rounded-xl px-3 py-2" style={inputStyle}>
             <option value="sistema">Seguir el sistema</option>
@@ -298,7 +298,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           ETIQUETAS GLOBALES
         </h2>
-        <div className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <p className="mb-3 text-sm" style={{ color: "var(--dim)" }}>
             Disponibles en todos los bundles: sirven para mover y encontrar contenido entre bundles.
           </p>
@@ -310,7 +310,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           PLANTILLAS DE BUNDLE
         </h2>
-        <div className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           {state.templates.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--dim)" }}>
               Aún no hay plantillas. Guarda una desde los ajustes de un bundle o desde una nota.
@@ -338,7 +338,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           RESPALDO: EXPORTAR E IMPORTAR
         </h2>
-        <div className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--dim)" }}>
             Exporta todo (bundles, grupos, etiquetas, notas y plantillas) a un archivo JSON, e impórtalo cuando
             quieras para restaurarlo. Importar una exportación completa reemplaza lo que haya ahora.
@@ -395,7 +395,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           PAPELERA
         </h2>
-        <button type="button" onClick={onOpenTrash} className="flex w-full items-center gap-3 rounded-3xl p-4 text-left font-bold" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <button type="button" onClick={onOpenTrash} className="flex w-full items-center gap-3 rounded-2xl p-4 text-left font-bold" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <Trash2 size={19} aria-hidden style={{ color: "var(--accent)" }} />
           Papelera
           <span className="ml-auto text-sm" style={{ color: "var(--dim)" }}>
@@ -408,7 +408,7 @@ export function SettingsPage({
         <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
           GUÍA RÁPIDA
         </h2>
-        <div className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <button type="button" onClick={() => setGuideOpen(!guideOpen)} aria-expanded={guideOpen} className="w-full text-left font-bold">
             Primeros pasos {guideOpen ? "· ocultar" : "· mostrar"}
           </button>

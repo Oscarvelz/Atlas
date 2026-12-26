@@ -473,7 +473,7 @@ export function NoteEditor({
       </div>
 
       {reading ? (
-        <article className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <article className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <h1 className="text-2xl font-extrabold">{title || "Sin título"}</h1>
           <div
             className="md-body mt-3"
@@ -482,7 +482,7 @@ export function NoteEditor({
         </article>
       ) : (
         <div
-          className="rounded-3xl px-1 py-2"
+          className="rounded-2xl px-1 py-2"
           style={note.color && bundle.coloredNotes ? { background: note.color } : undefined}
         >
           <label className="sr-only" htmlFor="note-title">Título de la nota</label>
@@ -571,7 +571,7 @@ export function NoteEditor({
       ) : null}
 
       {/* Tags */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <TagIcon size={16} aria-hidden /> Etiquetas
         </h2>
@@ -651,7 +651,7 @@ export function NoteEditor({
       </section>
 
       {/* Reminder */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Bell size={16} aria-hidden /> Recordatorio
         </h2>
@@ -729,7 +729,7 @@ export function NoteEditor({
       </section>
 
       {/* Attachments */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <ImagePlus size={16} aria-hidden /> Adjuntos
         </h2>

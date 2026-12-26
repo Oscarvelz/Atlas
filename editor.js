@@ -152,7 +152,7 @@
 
   // ---------- quitar la ventanita del área de escritura ----------
   function deCard(ta) {
-    var card = ta.closest("div.rounded-3xl");
+    var card = ta.closest("div.rounded-3xl, div.rounded-2xl");
     if (!card) return;
     var bg = card.style.background || "";
     if (!bg || bg.indexOf("var(--surface)") !== -1) {

@@ -120,7 +120,7 @@ export function Home({
   const bundleCard = (bundle: Bundle) => (
     <article
       key={bundle.id}
-      className="relative rounded-3xl p-4"
+      className="relative rounded-2xl p-4"
       style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
     >
       <button
@@ -479,7 +479,7 @@ export function Home({
           ) : null}
 
           {activeBundles.length === 0 && state.groups.length === 0 ? (
-            <div className="mt-10 rounded-3xl p-8 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
+            <div className="mt-10 rounded-2xl p-6 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
               <p className="font-extrabold">Todo vive en un bundle.</p>
               <p className="mx-auto mt-2 max-w-md text-sm" style={{ color: "var(--dim)" }}>
                 Un bundle es un cuaderno con su nombre, su icono y su color: recetas, películas por ver, notas de

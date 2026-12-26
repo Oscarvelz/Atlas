@@ -380,49 +380,6 @@ export function NoteEditor({
           </button>
           <button
             type="button"
-            aria-label="Deshacer"
-            title="Deshacer (Ctrl+Z)"
-            disabled={!canUndo}
-            onClick={undo}
-            className="rounded-full p-2 disabled:opacity-35"
-            style={{ color: "var(--dim)" }}
-          >
-            <Undo2 size={20} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Rehacer"
-            title="Rehacer (Ctrl+Shift+Z)"
-            disabled={!canRedo}
-            onClick={redo}
-            className="rounded-full p-2 disabled:opacity-35"
-            style={{ color: "var(--dim)" }}
-          >
-            <Redo2 size={20} aria-hidden />
-          </button>
-          <span className="mx-0.5 h-5 w-px" style={{ background: "var(--border)" }} aria-hidden />
-          <button
-            type="button"
-            aria-label={"Reducir tamaño del texto (ahora " + textSize + "px)"}
-            title="Texto más pequeño"
-            onClick={() => changeTextSize(-1)}
-            className="rounded-full px-1.5 py-2 text-sm font-extrabold"
-            style={{ color: "var(--dim)" }}
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            aria-label={"Ampliar tamaño del texto (ahora " + textSize + "px)"}
-            title="Texto más grande"
-            onClick={() => changeTextSize(1)}
-            className="rounded-full px-1.5 py-2 text-base font-extrabold"
-            style={{ color: "var(--dim)" }}
-          >
-            A+
-          </button>
-          <button
-            type="button"
             aria-label="Buscar en el texto"
             onClick={() => setFindOpen(!findOpen)}
             className="rounded-full p-2"
@@ -448,6 +405,54 @@ export function NoteEditor({
           >
             <MoreVertical size={20} aria-hidden />
           </button>
+        </div>
+        <div className="mt-1 flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Deshacer"
+            title="Deshacer (Ctrl+Z)"
+            disabled={!canUndo}
+            onClick={undo}
+            className="rounded-full p-1.5 disabled:opacity-35"
+            style={{ color: "var(--dim)" }}
+          >
+            <Undo2 size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Rehacer"
+            title="Rehacer (Ctrl+Shift+Z)"
+            disabled={!canRedo}
+            onClick={redo}
+            className="rounded-full p-1.5 disabled:opacity-35"
+            style={{ color: "var(--dim)" }}
+          >
+            <Redo2 size={18} aria-hidden />
+          </button>
+          <span className="mx-0.5 h-4 w-px" style={{ background: "var(--border)" }} aria-hidden />
+          <button
+            type="button"
+            aria-label={"Reducir tamaño del texto (ahora " + textSize + "px)"}
+            title="Texto más pequeño"
+            onClick={() => changeTextSize(-1)}
+            className="rounded-full px-2 py-1 text-xs font-extrabold"
+            style={{ color: "var(--dim)" }}
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            aria-label={"Ampliar tamaño del texto (ahora " + textSize + "px)"}
+            title="Texto más grande"
+            onClick={() => changeTextSize(1)}
+            className="rounded-full px-2 py-1 text-sm font-extrabold"
+            style={{ color: "var(--dim)" }}
+          >
+            A+
+          </button>
+          <span className="ml-1 text-[11px] font-bold" style={{ color: "var(--dim)" }}>
+            {textSize}px
+          </span>
         </div>
         {findOpen ? (
           <div className="mt-2 flex items-center gap-2">

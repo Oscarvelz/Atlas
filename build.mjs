@@ -50,6 +50,7 @@ const html = `<!doctype html>
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>Atlas</title>
     ${cssName ? `<link rel="stylesheet" href="./${cssName}" />` : ""}
+    <script src="./editor.js" defer></script>
     <script src="./${jsName}" type="module"></script>
   </head>
   <body>
@@ -62,5 +63,6 @@ await Bun.write("./docs/index.html", html);
 for (const file of ["manifest.webmanifest", "sw.js", "icon-180.png", "icon-192.png", "icon-512.png", "icon.webp"]) {
   await cp(`./public/${file}`, `./docs/${file}`);
 }
+await cp("./editor.js", "./docs/editor.js");
 await Bun.write("./docs/.nojekyll", "");
 console.log("docs/ listo:", jsName, cssName);

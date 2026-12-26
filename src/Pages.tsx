@@ -279,7 +279,7 @@ export function SettingsPage({
             id="set-size"
             type="range"
             min={14}
-            max={21}
+            max={70}
             step={1}
             value={textSize}
             onChange={(e) => set("textSize", e.target.value)}

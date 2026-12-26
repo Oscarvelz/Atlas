@@ -125,7 +125,7 @@ export function NoteEditor({
   const saveSetting = useMut((args: Parameters<typeof api.saveSetting>[0]) => api.saveSetting(args));
   const textSize = Number(state.settings.textSize ?? "16");
   const changeTextSize = (delta: number) => {
-    const next = Math.min(24, Math.max(13, textSize + delta));
+    const next = Math.min(70, Math.max(13, textSize + delta));
     if (next !== textSize) saveSetting.mutate({ key: "textSize", value: String(next) });
   };
   const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));

@@ -144,7 +144,7 @@ export function Wheel({
         </button>
       </div>
       <p
-        className="max-w-xs rounded-3xl px-4 py-2 text-center text-sm font-semibold shadow"
+        className="max-w-xs rounded-2xl px-4 py-2 text-center text-sm font-semibold shadow"
         style={{ background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)" }}
         onClick={(e) => e.stopPropagation()}
       >

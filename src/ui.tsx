@@ -56,7 +56,7 @@ export function Sheet({
       onClick={onClose}
     >
       <div
-        className={`sheet-in max-h-[88vh] w-full overflow-y-auto rounded-t-3xl p-4 pb-6 sm:rounded-3xl ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}
+        className={`sheet-in max-h-[88vh] w-full overflow-y-auto rounded-t-2xl p-4 pb-6 sm:rounded-2xl ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}
         style={{ background: "var(--surface)", color: "var(--text)" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -112,7 +112,7 @@ export function Confirm({
       aria-label={title}
     >
       <div
-        className="sheet-in w-full max-w-sm rounded-3xl p-5"
+        className="sheet-in w-full max-w-sm rounded-2xl p-5"
         style={{ background: "var(--surface)", color: "var(--text)" }}
       >
         <h2 className="flex items-center gap-2.5 text-lg font-extrabold">

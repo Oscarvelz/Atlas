@@ -5,7 +5,7 @@ import type { Actions } from "./api";
 import {
 ArrowLeft, Bell, Bold, BookOpen, Check, Code, Copy, Heading2, ImagePlus,
 Italic, Link2, List, ListChecks, ListOrdered, MoreVertical, Pin, Quote,
-Search, Strikethrough, Tag as TagIcon, Trash2, Archive, FolderInput,
+Search, Strikethrough, Tag as TagIcon, Trash2, Archive, FolderInput, Undo2, Redo2,
 LayoutTemplate, Palette, X, ChevronRight, AlarmClock, FileText,
 } from "lucide-react";
 import { api } from "./api";
@@ -100,6 +100,12 @@ export function NoteEditor({
   latestRef.current = { title, body };
   const queryClient = useQueryClient();
 
+  // Historial de deshacer/rehacer del cuerpo de la nota (los botones de la barra superior y Ctrl+Z / Ctrl+Shift+Z lo usan).
+  const historyRef = useRef<{ past: { text: string; sel: number }[]; future: { text: string; sel: number }[] }>({ past: [], future: [] });
+  const lastHistPush = useRef(0);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+
   // Flush any unsaved text when leaving the editor, so a fast exit never
   // loses what was typed.
   useEffect(() => {
@@ -116,6 +122,12 @@ export function NoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note.id]);
 
+  const saveSetting = useMut((args: Parameters<typeof api.saveSetting>[0]) => api.saveSetting(args));
+  const textSize = Number(state.settings.textSize ?? "16");
+  const changeTextSize = (delta: number) => {
+    const next = Math.min(70, Math.max(13, textSize + delta));
+    if (next !== textSize) saveSetting.mutate({ key: "textSize", value: String(next) });
+  };
   const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));
   const duplicateNote = useMut((args: Parameters<typeof api.duplicateNote>[0]) => api.duplicateNote(args));
   const setNoteTags = useMut((args: Parameters<typeof api.setNoteTags>[0]) => api.setNoteTags(args));
@@ -125,6 +137,15 @@ export function NoteEditor({
   const createTemplateFromNote = useMut(
     (args: Parameters<typeof api.createTemplateFromNote>[0]) => api.createTemplateFromNote(args),
   );
+
+  // El textarea crece solo con el contenido: escribir nunca queda dentro de una caja con scroll propio.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = ta.scrollHeight + "px";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.id, reading]);
 
   // Autosave with debounce; local state is the in-flight copy.
   useEffect(() => {
@@ -186,12 +207,66 @@ export function NoteEditor({
   const applyToolbar = (action: ToolbarAction) => {
     const ta = textareaRef.current;
     if (!ta) return;
+    pushHistory(body, ta.selectionStart);
     const result = action.apply(body, ta.selectionStart, ta.selectionEnd);
     setBody(result.text);
     requestAnimationFrame(() => {
       ta.focus();
       ta.setSelectionRange(result.selStart, result.selEnd);
+      ta.style.height = "auto";
+      ta.style.height = ta.scrollHeight + "px";
     });
+  };
+
+  const pushHistory = (prevText: string, prevSel: number) => {
+    const h = historyRef.current;
+    const nowTs = Date.now();
+    if (nowTs - lastHistPush.current < 800 && h.past.length > 0) {
+      h.past[h.past.length - 1] = { text: prevText, sel: prevSel };
+    } else {
+      h.past.push({ text: prevText, sel: prevSel });
+      if (h.past.length > 200) h.past.shift();
+    }
+    h.future = [];
+    lastHistPush.current = nowTs;
+    setCanUndo(h.past.length > 0);
+    setCanRedo(false);
+  };
+
+  const applyBody = (text: string, sel: number) => {
+    setBody(text);
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(sel, sel);
+      ta.style.height = "auto";
+      ta.style.height = ta.scrollHeight + "px";
+    });
+  };
+
+  const undo = () => {
+    const h = historyRef.current;
+    if (!h.past.length) return;
+    const cur = { text: body, sel: textareaRef.current?.selectionStart ?? body.length };
+    const prev = h.past.pop()!;
+    h.future.push(cur);
+    lastHistPush.current = Date.now();
+    setCanUndo(h.past.length > 0);
+    setCanRedo(true);
+    applyBody(prev.text, prev.sel);
+  };
+
+  const redo = () => {
+    const h = historyRef.current;
+    if (!h.future.length) return;
+    const cur = { text: body, sel: textareaRef.current?.selectionStart ?? body.length };
+    const next = h.future.pop()!;
+    h.past.push(cur);
+    lastHistPush.current = Date.now();
+    setCanUndo(true);
+    setCanRedo(h.future.length > 0);
+    applyBody(next.text, next.sel);
   };
 
   const toggleTag = (tag: Tag) => {
@@ -331,6 +406,54 @@ export function NoteEditor({
             <MoreVertical size={20} aria-hidden />
           </button>
         </div>
+        <div className="mt-1 flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Deshacer"
+            title="Deshacer (Ctrl+Z)"
+            disabled={!canUndo}
+            onClick={undo}
+            className="rounded-full p-1.5 disabled:opacity-35"
+            style={{ color: "var(--dim)" }}
+          >
+            <Undo2 size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Rehacer"
+            title="Rehacer (Ctrl+Shift+Z)"
+            disabled={!canRedo}
+            onClick={redo}
+            className="rounded-full p-1.5 disabled:opacity-35"
+            style={{ color: "var(--dim)" }}
+          >
+            <Redo2 size={18} aria-hidden />
+          </button>
+          <span className="mx-0.5 h-4 w-px" style={{ background: "var(--border)" }} aria-hidden />
+          <button
+            type="button"
+            aria-label={"Reducir tamaño del texto (ahora " + textSize + "px)"}
+            title="Texto más pequeño"
+            onClick={() => changeTextSize(-1)}
+            className="rounded-full px-2 py-1 text-xs font-extrabold"
+            style={{ color: "var(--dim)" }}
+          >
+            A−
+          </button>
+          <button
+            type="button"
+            aria-label={"Ampliar tamaño del texto (ahora " + textSize + "px)"}
+            title="Texto más grande"
+            onClick={() => changeTextSize(1)}
+            className="rounded-full px-2 py-1 text-sm font-extrabold"
+            style={{ color: "var(--dim)" }}
+          >
+            A+
+          </button>
+          <span className="ml-1 text-[11px] font-bold" style={{ color: "var(--dim)" }}>
+            {textSize}px
+          </span>
+        </div>
         {findOpen ? (
           <div className="mt-2 flex items-center gap-2">
             <input
@@ -355,7 +478,7 @@ export function NoteEditor({
       </div>
 
       {reading ? (
-        <article className="rounded-3xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+        <article className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
           <h1 className="text-2xl font-extrabold">{title || "Sin título"}</h1>
           <div
             className="md-body mt-3"
@@ -364,11 +487,8 @@ export function NoteEditor({
         </article>
       ) : (
         <div
-          className="rounded-3xl p-3"
-          style={{
-            background: note.color && bundle.coloredNotes ? note.color : "var(--surface)",
-            border: "1px solid var(--border)",
-          }}
+          className="rounded-2xl px-1 py-2"
+          style={note.color && bundle.coloredNotes ? { background: note.color } : undefined}
         >
           <label className="sr-only" htmlFor="note-title">Título de la nota</label>
           <input
@@ -399,9 +519,27 @@ export function NoteEditor({
             id="note-body"
             ref={textareaRef}
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              const ta = e.target;
+              pushHistory(body, ta.selectionStart);
+              setBody(ta.value);
+              ta.style.height = "auto";
+              ta.style.height = ta.scrollHeight + "px";
+            }}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+                const k = e.key.toLowerCase();
+                if (k === "z" && !e.shiftKey) {
+                  e.preventDefault();
+                  undo();
+                } else if (k === "y" || (k === "z" && e.shiftKey)) {
+                  e.preventDefault();
+                  redo();
+                }
+              }
+            }}
             placeholder="Escribe aquí. Puedes usar negritas con **así**, listas y casillas."
-            className="md-body mt-2 min-h-[30vh] w-full resize-y bg-transparent outline-none"
+            className="md-body mt-2 min-h-[30vh] w-full resize-none bg-transparent outline-none"
             style={{ fontSize: "var(--note-size, 16px)" }}
           />
         </div>
@@ -438,7 +576,7 @@ export function NoteEditor({
       ) : null}
 
       {/* Tags */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <TagIcon size={16} aria-hidden /> Etiquetas
         </h2>
@@ -518,7 +656,7 @@ export function NoteEditor({
       </section>
 
       {/* Reminder */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <Bell size={16} aria-hidden /> Recordatorio
         </h2>
@@ -596,7 +734,7 @@ export function NoteEditor({
       </section>
 
       {/* Attachments */}
-      <section className="mt-3 rounded-3xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
         <h2 className="flex items-center gap-2 text-sm font-extrabold">
           <ImagePlus size={16} aria-hidden /> Adjuntos
         </h2>

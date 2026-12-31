@@ -12,6 +12,9 @@ etiqueta, el orden y un tablero por columnas.
   elijas, discretos, normales o de alarma. La web avisa con Atlas abierta; la app
   Android, también cerrada.
 - **Varias notas a la vez**: selección, notas en lote y gestos de deslizar a tu gusto.
+- **Pantalla grande**: en una tableta se ven a la vez los bundles, las notas y la nota
+  abierta. Una nota se muda arrastrándola a otro bundle, y girar la tableta o partir la
+  pantalla no pierde lo que escribes.
 - **Plantillas** de bundle, papelera con restaurar y copias de los últimos diez días.
 
 Dos piezas propias:
@@ -62,6 +65,21 @@ releases de este repo; el APK firmado se publica en las releases `android-N`.
 
 La web pregunta a la carcasa qué sabe hacer (`AtlasNative.caps()`) y solo enseña los
 botones que esa carcasa cumple. Con una carcasa vieja, o en el navegador, no aparecen.
+
+`gradle assembleDebug` arma «Atlas de prueba» (`com.oscarvelz.atlas.prueba`): se instala
+al lado de Atlas, con sus propios datos y la web de esta misma copia dentro, sin red.
+
+## Pantalla grande
+
+Desde 840 px de ancho, si la pantalla no es la de un teléfono, `src/App.tsx` pinta
+paneles (`src/Panes.tsx`): notas y nota abierta; desde 1400 px, también los bundles.
+Cada panel se desplaza solo y reparte su contenido por su propio ancho, con consultas de
+contenedor (`@[40rem]:` y no `sm:`). Por eso las ventanas y lo que flota salen con
+`<Over>`, fuera de los paneles.
+
+Teclado: Ctrl+K busca en todo, Alt+N crea una nota, Alt con flecha arriba o abajo pasa a
+la nota de al lado, Alt+1 a 4 cambia de sección; al escribir, Ctrl+B, Ctrl+I, Ctrl+Z y
+Ctrl+F.
 
 ## Desarrollo
 

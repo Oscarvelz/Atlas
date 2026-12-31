@@ -178,6 +178,9 @@ class MainActivity : Activity() {
         ServiceWorkerController.getInstance().serviceWorkerWebSettings.apply {
             cacheMode = WebSettings.LOAD_NO_CACHE; allowContentAccess = true; allowFileAccess = false
         }
+        if (BuildConfig.DE_PRUEBA) ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(r: WebResourceRequest): WebResourceResponse? = deDentro(r)
+        })
         CookieManager.getInstance().setAcceptCookie(true)
         web.addJavascriptInterface(Bridge(), "AtlasNative")
         web.webViewClient = object : WebViewClient() {
@@ -185,6 +188,7 @@ class MainActivity : Activity() {
                 if (isApp(r.url)) return false
                 openOutside(r.url); return true
             }
+            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = if (BuildConfig.DE_PRUEBA) deDentro(r) else null
             override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 trusted = url != null && isApp(Uri.parse(url)); pageReady = false
             }
@@ -243,6 +247,18 @@ class MainActivity : Activity() {
         if (prefs.getBoolean("bloqueo", false)) { window.addFlags(WindowManager.LayoutParams.FLAG_SECURE); taparYPedir() }
         Thread { Archivos.barrer(this); Avisos.atender(this); Avisos.fijar(this); Avisos.programar(this) }.start()
         checkUpdate()
+    }
+
+    /** Atlas de prueba lleva su web dentro: así se prueba una rama sin publicarla. */
+    private fun deDentro(r: WebResourceRequest): WebResourceResponse? {
+        if (r.method != "GET" || r.url.host != "oscarvelz.github.io" || !isApp(r.url)) return null
+        val f = (r.url.path ?: "").removePrefix("/Atlas").trim('/').ifEmpty { "index.html" }
+        val tipo = when (f.substringAfterLast('.')) {
+            "html" -> "text/html"; "js" -> "text/javascript"; "css" -> "text/css"; "png" -> "image/png"; "svg" -> "image/svg+xml"
+            "woff2" -> "font/woff2"; "webmanifest" -> "application/manifest+json"; else -> "application/octet-stream"
+        }
+        return try { WebResourceResponse(tipo, if (tipo.startsWith("text")) "utf-8" else null, assets.open("web/$f")) }
+        catch (_: Exception) { WebResourceResponse("text/plain", "utf-8", 404, "No esta", emptyMap(), "".byteInputStream()) }
     }
 
     /** Solo direcciones de la propia app: cualquiera puede mandar un Intent. */
@@ -625,7 +641,7 @@ class MainActivity : Activity() {
     /* ---------- actualización del shell ---------- */
 
     private fun checkUpdate() = Thread {
-        try {
+        if (!BuildConfig.DE_PRUEBA) try {
             val c = java.net.URL(REPO_RELEASES).openConnection() as java.net.HttpURLConnection
             c.setRequestProperty("Accept", "application/vnd.github+json"); c.connectTimeout = 8000; c.readTimeout = 8000
             val list = JSONArray(c.inputStream.bufferedReader().readText())

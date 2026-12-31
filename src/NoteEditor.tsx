@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  AlarmClock, Archive, ArchiveRestore, Bell, Bold, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Disc3, FolderInput, Heading2,
-  ImagePlus, Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, MoreVertical, Paperclip, Pencil, Pin, Quote, Redo2,
-  Search, Strikethrough, Tag as TagIcon, Trash2, TriangleAlert, Undo2, X,
+  Archive, ArchiveRestore, Bold, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Disc3, FolderInput, Heading2,
+  Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, MoreVertical, Pencil, Pin, Quote, Redo2,
+  Search, Share2, Strikethrough, Tag as TagIcon, Trash2, TriangleAlert, Undo2, X,
 } from "lucide-react";
 import { api, storage } from "./api";
 import { noteSource } from "./convert";
-import { renderMarkdown } from "./docs";
-import { NOTE_COLORS, fold, formatDateTime, isOverdue, plural, reminderLabel, type Bundle, type Note, type State, type Tag } from "./lib";
+import { SendSheet, TagButtons, useTagButtons } from "./Actions";
+import { AttachmentSection } from "./Attach";
+import { renderMarkdown, stripMarkdown } from "./docs";
+import { NOTE_COLORS, fold, formatDateTime, plural, tagsFor, type Bundle, type Note, type State, type Tag } from "./lib";
 import { go } from "./nav";
+import { ReminderSection } from "./Reminders";
+import { canShare, shareOut } from "./shell";
+import { getFile, isRef, refKey } from "./files";
 import { BackButton, Field, MenuRow, Sheet, Toggle, tagStyle, useMut, useSay } from "./ui";
 import { Wheel } from "./Wheel";
 
@@ -117,6 +122,12 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   latest.current = { title, body };
   const dirtySince = useRef(0);
   const bornEmpty = useRef(!note.title && !note.body);
+  const bornTags = useRef(note.tagIds);
+  // Lo guardado aquí hace un momento no es un cambio de otra ventana.
+  const mine = useRef<{ key: string; at: number }[]>([]);
+  const [conflict, setConflict] = useState(false);
+  const conflictRef = useRef(false);
+  conflictRef.current = conflict;
   const queryClient = useQueryClient();
   const status = useSyncExternalStore(storage.subscribe, storage.get);
   const say = useSay();
@@ -124,14 +135,14 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   const saveSetting = useMut(api.saveSetting);
   const updateNote = useMut(api.updateNote);
   const duplicateNote = useMut(api.duplicateNote);
-  const setNoteTags = useMut(api.setNoteTags);
   const createTemplateFromNote = useMut(api.createTemplateFromNote);
 
   // ---------- Guardar ----------
   const flush = () => {
     const now = latest.current;
-    if (now.title === saved.current.title && now.body === saved.current.body) return;
+    if (conflictRef.current || (now.title === saved.current.title && now.body === saved.current.body)) return;
     saved.current = now;
+    mine.current = [...mine.current.filter((m) => Date.now() - m.at < 5000), { key: `${now.title}\u0000${now.body}`, at: Date.now() }];
     dirtySince.current = 0;
     void api.updateNote({ id: note.id, title: now.title, body: now.body }).then(() => queryClient.invalidateQueries({ queryKey: ["state"] }));
   };
@@ -139,13 +150,36 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   flushRef.current = flush;
   const dirty = title !== saved.current.title || body !== saved.current.body;
 
+  // El texto cambió fuera de aquí: otra ventana de Atlas o un «Deshacer».
+  useEffect(() => {
+    const now = latest.current, was = saved.current;
+    if (note.title === was.title && note.body === was.body) return;
+    if (mine.current.some((m) => m.key === `${note.title}\u0000${note.body}`)) return;
+    const pending = now.title !== was.title || now.body !== was.body;
+    if (pending && (now.title !== note.title || now.body !== note.body)) return setConflict(true);
+    saved.current = { title: note.title, body: note.body };
+    setTitle(note.title);
+    setBody(note.body);
+  }, [note.title, note.body]);
+  const settle = (how: "aqui" | "otro" | "ambas") => {
+    const here = latest.current;
+    saved.current = { title: note.title, body: note.body };
+    conflictRef.current = false;
+    setConflict(false);
+    if (how === "aqui") return void flush();
+    if (how === "ambas") void api.createNote({ bundleId: bundle.id, title: `${here.title || "Sin título"} (otra versión)`, body: here.body, tagIds: note.tagIds }).then(() => { void queryClient.invalidateQueries({ queryKey: ["state"] }); say("Tu versión quedó en una nota aparte, al final del bundle."); });
+    remember(false);
+    setTitle(note.title);
+    setBody(note.body);
+  };
+
   // Se guarda al hacer una pausa, y como mucho cada 2 segundos si no la hay.
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || conflict) return;
     if (!dirtySince.current) dirtySince.current = Date.now();
     const t = setTimeout(() => flushRef.current(), Math.min(600, Math.max(0, 2000 - (Date.now() - dirtySince.current))));
     return () => clearTimeout(t);
-  }, [title, body, dirty]);
+  }, [title, body, dirty, conflict]);
 
   // Al salir de la nota, cambiar de app o cerrarla, nada queda pendiente.
   useEffect(() => {
@@ -158,9 +192,11 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
     return () => {
       window.removeEventListener("pagehide", now);
       document.removeEventListener("visibilitychange", hidden);
+      // Al salir sin haber elegido, ninguna de las dos versiones se pierde.
+      if (conflictRef.current) void api.createNote({ bundleId: bundle.id, title: `${latest.current.title || "Sin título"} (otra versión)`, body: latest.current.body, tagIds: [] }).then(() => queryClient.invalidateQueries({ queryKey: ["state"] }));
       now();
       if (bornEmpty.current && !latest.current.title.trim() && !latest.current.body.trim()) {
-        void api.discardEmptyNote({ id: note.id }).then(({ removed }) => {
+        void api.discardEmptyNote({ id: note.id, bornTags: bornTags.current }).then(({ removed }) => {
           if (!removed) return;
           void queryClient.invalidateQueries({ queryKey: ["state"] });
           say("La nota estaba vacía y no se guardó.");
@@ -312,27 +348,28 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   }, [reading]);
 
   // ---------- Etiquetas y acciones ----------
-  const tags = useMemo(() => state.tags.filter((t) => t.bundleId === bundle.id || t.bundleId === null), [state.tags, bundle.id]);
+  const tags = useMemo(() => tagsFor(state, bundle), [state, bundle]);
   const noteTags = tags.filter((t) => note.tagIds.includes(t.id));
   const setCompleted = (completed: boolean) =>
     updateNote.mutate({ id: note.id, completed }, { onSuccess: (r) => { if (r.next) say(`Hecha. Vuelve el ${formatDateTime(new Date(r.next).toISOString())}.`); } });
 
-  const actionButtons = noteTags.flatMap((tag) =>
-    tag.actions.flatMap((a) => {
-      if (a.type === "archivar") {
-        if (note.archived) return [];
-        return [{ tag, label: "Archivar", run: () => leaveThen(() => updateNote.mutate({ id: note.id, archived: true }, { onSuccess: () => say("Nota archivada.", { undo: true }) })) }];
+  const { of: tagButtons, sheet: tagSheet } = useTagButtons(state, bundle, leaveThen);
+  const words = useMemo(() => (body.trim() ? body.trim().split(/\s+/).length : 0), [body]);
+  const share = async () => {
+    setMenuOpen(false);
+    flush();
+    try {
+      const files: File[] = [];
+      for (const a of note.attachments) {
+        const f = isRef(a.url) ? await getFile(refKey(a.url)) : undefined;
+        if (f) files.push(new File([f.blob], a.name || f.name, { type: f.blob.type }));
       }
-      if (a.type === "mover") {
-        const target = state.bundles.find((b) => b.id === a.bundleId && b.id !== bundle.id);
-        if (!target) return [];
-        return [{ tag, label: `Mover a ${target.name}`, run: () => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: target.id }, { onSuccess: () => say(`Nota movida a «${target.name}».`, { undo: true }) })) }];
-      }
-      const other = tags.find((t) => t.id === a.tagId);
-      if (!other) return [];
-      return [{ tag, label: `Cambiar a ${other.name}`, run: () => setNoteTags.mutate({ noteId: note.id, tagIds: [...note.tagIds.filter((id) => id !== tag.id), other.id] }, { onSuccess: () => say(`Ahora es «${other.name}».`, { undo: true }) }) }];
-    }),
-  );
+      const links = note.attachments.filter((a) => /^https?:/.test(a.url)).map((a) => a.url);
+      await shareOut(title, [title, stripMarkdown(body), ...links].filter(Boolean).join("\n\n"), files);
+    } catch (e) {
+      say(e instanceof Error ? e.message : "No se pudo compartir.");
+    }
+  };
   const tint = bundle.coloredNotes && note.color ? ({ "--tint": note.color } as CSSProperties) : undefined;
 
   return (
@@ -341,7 +378,7 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         <div className="flex items-center">
           <BackButton label="Volver al bundle" onClick={onBack} />
           <span className="tiny flex min-w-0 flex-1 items-center gap-1 font-bold" aria-live="polite" style={{ color: status.saved ? "var(--sage)" : "var(--danger)" }}>
-            {!status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
+            {conflict ? <span style={{ color: "var(--danger)" }}>Guardado en pausa</span> : !status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
           </span>
           <button type="button" aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"} aria-pressed={note.pinned} title={note.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })} className="icon-btn"><Pin size={20} aria-hidden /></button>
           <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="icon-btn"><Search size={20} aria-hidden /></button>
@@ -373,6 +410,16 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         ) : null}
       </div>
 
+      {conflict ? (
+        <div className="card mt-2 p-3.5" role="alert" style={{ background: "var(--danger-soft)", color: "var(--danger)", borderColor: "transparent" }}>
+          <p className="small font-bold">Esta nota cambió en otra ventana mientras escribías aquí. ¿Con cuál te quedas?</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button type="button" onClick={() => settle("ambas")} className="btn btn-sm btn-danger-full">Guardar las dos</button>
+            <button type="button" onClick={() => settle("aqui")} className="btn btn-sm">La de aquí</button>
+            <button type="button" onClick={() => settle("otro")} className="btn btn-sm">La otra</button>
+          </div>
+        </div>
+      ) : null}
       <p className="tiny mt-1.5 flex items-center gap-1.5 font-bold" style={tagStyle(bundle.color)}>
         <span className="dot" aria-hidden /> <span style={{ color: "var(--t-soft)", overflowWrap: "anywhere" }}>{bundle.name}</span>
       </p>
@@ -430,23 +477,19 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         </div>
       )}
 
-      {actionButtons.length > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Acciones de sus etiquetas">
-          {actionButtons.map((b) => (
-            <button key={`${b.tag.id}-${b.label}`} type="button" onClick={b.run} className="btn btn-sm" style={tagStyle(b.tag.color)}><span className="dot" aria-hidden /> {b.label}</button>
-          ))}
-        </div>
-      ) : null}
+      <p className="tiny dim mt-1.5 text-right font-semibold tabular-nums">{plural(words, "palabra")} · {plural([...body].length, "letra")}</p>
+      <TagButtons buttons={tagButtons(note)} />
 
       <TagSection bundle={bundle} tags={tags} note={note} onCompleted={setCompleted} task={noteTags.some((t) => t.isTask) || note.completed} />
       <ReminderSection note={note} />
-      <AttachmentSection note={note} />
+      <AttachmentSection state={state} note={note} />
       <p className="tiny dim mt-4 text-center">Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}</p>
 
       {menuOpen ? (
         <Sheet title={title || "Sin título"} onClose={() => setMenuOpen(false)}>
           <MenuRow icon={<Copy size={19} aria-hidden />} label="Duplicar nota" onClick={() => { flush(); duplicateNote.mutate({ id: note.id }, { onSuccess: (r) => say("Nota duplicada.", { action: { label: "Ver copia", run: () => go({ name: "note", bundleId: bundle.id, noteId: r.id }) } }) }); setMenuOpen(false); }} />
           <MenuRow icon={<FolderInput size={19} aria-hidden />} label="Mover o copiar a otro bundle" onClick={() => { setMenuOpen(false); setMoveOpen(true); }} />
+          {canShare() ? <MenuRow icon={<Share2 size={19} aria-hidden />} label="Compartir" onClick={() => void share()} /> : null}
           <MenuRow icon={<LayoutTemplate size={19} aria-hidden />} label="Guardar como plantilla" onClick={() => { setMenuOpen(false); setTemplateOpen(true); }} />
           <MenuRow icon={note.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />} label={note.archived ? "Desarchivar" : "Archivar"} onClick={() => { const was = note.archived; leaveThen(() => updateNote.mutate({ id: note.id, archived: !was }, { onSuccess: () => say(was ? "Nota de vuelta en el bundle." : "Nota archivada.", { undo: true }) })); }} />
           <MenuRow icon={<Trash2 size={19} aria-hidden />} label="A la papelera" danger onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, trashed: true }, { onSuccess: () => say("Nota en la papelera.", { undo: true }) }))} />
@@ -464,22 +507,8 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         </Sheet>
       ) : null}
 
-      {moveOpen ? (
-        <Sheet title="Mover o copiar a otro bundle" icon={<FolderInput size={21} aria-hidden />} onClose={() => setMoveOpen(false)}>
-          <p className="small dim mb-3">Al cambiar de bundle solo viajan las etiquetas globales.</p>
-          <div className="card list">
-            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).map((b) => (
-              <div key={b.id} className="flex items-center gap-2 py-1.5 pl-3 pr-1.5" style={tagStyle(b.color)}>
-                <span className="dot" aria-hidden />
-                <span className="min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
-                <button type="button" aria-label={`Mover a ${b.name}`} onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: b.id }, { onSuccess: () => say(`Nota movida a «${b.name}».`, { undo: true }) }))} className="btn btn-sm">Mover</button>
-                <button type="button" aria-label={`Copiar a ${b.name}`} onClick={() => { flush(); duplicateNote.mutate({ id: note.id, targetBundleId: b.id }, { onSuccess: () => say(`Copia guardada en «${b.name}».`, { undo: true }) }); setMoveOpen(false); }} className="btn btn-sm">Copiar</button>
-              </div>
-            ))}
-            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).length === 0 ? <p className="small dim p-3.5">No hay otro bundle. Crea uno en la portada.</p> : null}
-          </div>
-        </Sheet>
-      ) : null}
+      {moveOpen ? <SendSheet state={state} notes={[note]} from={bundle} onClose={() => setMoveOpen(false)} before={leaveThen} /> : null}
+      {tagSheet}
 
       {templateOpen ? (
         <TemplateSheet
@@ -543,148 +572,6 @@ function TagSection({ bundle, tags, note, task, onCompleted }: { bundle: Bundle;
       >
         <input aria-label="Nombre de la etiqueta nueva" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Etiqueta nueva" className="field min-w-0 flex-1" />
         <button type="submit" className="btn">Poner</button>
-      </form>
-      {error ? <p className="error" role="alert">{error}</p> : null}
-    </section>
-  );
-}
-
-function ReminderSection({ note }: { note: Note }) {
-  const updateNote = useMut(api.updateNote);
-  const set = (reminderAt: number | null) => updateNote.mutate({ id: note.id, reminderAt });
-  const at = (days: number, hour?: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    if (hour != null) d.setHours(hour, 0, 0, 0);
-    else d.setSeconds(0, 0);
-    set(d.getTime());
-  };
-  const local = note.reminderAt ? new Date(note.reminderAt - new Date(note.reminderAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
-  const late = isOverdue(note);
-  return (
-    <section className="card mt-3 p-3.5">
-      <h2 className="section flex items-center gap-2"><Bell size={18} aria-hidden className="dim" /> Recordatorio</h2>
-      {note.reminderAt != null ? (
-        <p className="mt-2 flex items-center gap-2 font-bold" style={{ color: late ? "var(--danger)" : undefined }}>
-          <AlarmClock size={18} aria-hidden /> {reminderLabel(note)}{late ? " · vencido" : note.completed ? " · hecho" : ""}
-        </p>
-      ) : null}
-      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <button type="button" onClick={() => at(1, 9)} className="btn btn-sm">Mañana, 9:00</button>
-        <button type="button" onClick={() => at(1)} className="btn btn-sm">Mañana a esta hora</button>
-        <button type="button" onClick={() => at(7)} className="btn btn-sm col-span-2 sm:col-span-1">En una semana</button>
-      </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Field label="Fecha y hora">
-          {(id) => <input id={id} type="datetime-local" value={local} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : null)} className="field" />}
-        </Field>
-        <Field label="Repetir">
-          {(id) => (
-            <select id={id} value={note.reminderRepeat} disabled={note.reminderAt == null} onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })} className="field">
-              <option value="ninguna">No se repite</option>
-              <option value="diaria">Cada día</option>
-              <option value="semanal">Cada semana</option>
-              <option value="mensual">Cada mes</option>
-              <option value="anual">Cada año</option>
-            </select>
-          )}
-        </Field>
-      </div>
-      <div className="mt-1.5">
-        <Toggle label="Permanente" hint="Se queda arriba en Avisos, con fecha o sin ella, hasta que la marques hecha." checked={note.reminderPersistent} onChange={(v) => updateNote.mutate({ id: note.id, reminderPersistent: v, ...(v ? { completed: false } : {}) })} />
-      </div>
-      {note.reminderAt != null ? <button type="button" onClick={() => updateNote.mutate({ id: note.id, reminderAt: null, reminderRepeat: "ninguna" })} className="btn btn-sm btn-danger mt-1">Quitar recordatorio</button> : null}
-    </section>
-  );
-}
-
-function AttachmentSection({ note }: { note: Note }) {
-  const addAttachment = useMut(api.addAttachment);
-  const deleteAttachment = useMut(api.deleteAttachment);
-  const say = useSay();
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState("");
-  const [broken, setBroken] = useState<number[]>([]);
-
-  // Sube una imagen del dispositivo: se reduce a un máximo de 1280 px y se
-  // guarda como datos dentro de la nota (esta edición vive en el dispositivo).
-  const attach = async (file: File) => {
-    setError("");
-    try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("no-canvas");
-      // El JPEG no guarda transparencia: sin este fondo, un logo sale en negro.
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      let data = "";
-      for (const q of [0.8, 0.66, 0.5, 0.36]) {
-        data = canvas.toDataURL("image/jpeg", q);
-        if (data.length <= 700_000) break;
-      }
-      const { used, limit } = storage.usage();
-      if (used + data.length > limit) {
-        return setError(`No cabe: la imagen ocupa ${Math.ceil(data.length / 10_000) / 100} MB y quedan ${Math.max(0, Math.floor((limit - used) / 10_000) / 100)} MB en Atlas.`);
-      }
-      addAttachment.mutate({ noteId: note.id, url: data, kind: "imagen" }, { onSuccess: () => say("Imagen guardada en la nota.") });
-    } catch {
-      setError("No se pudo leer esa imagen.");
-    }
-  };
-  const remove = (id: number) => deleteAttachment.mutate({ id }, { onSuccess: () => say("Adjunto quitado.", { undo: true }) });
-
-  return (
-    <section className="card mt-3 p-3.5">
-      <h2 className="section flex items-center gap-2"><Paperclip size={18} aria-hidden className="dim" /> Adjuntos{note.attachments.length > 0 ? <span className="tiny dim font-bold">{plural(note.attachments.length, "archivo")}</span> : null}</h2>
-      {note.attachments.length > 0 ? (
-        <div className="mt-2.5 space-y-2.5">
-          {note.attachments.map((a) => {
-            const web = /^https?:\/\//i.test(a.url);
-            const image = a.kind === "imagen" && !broken.includes(a.id) && (web || /^data:image\//.test(a.url));
-            return (
-              <div key={a.id} className="overflow-hidden rounded-xl border" style={{ borderColor: "var(--border)" }}>
-                {image ? <img src={a.url} alt="Imagen adjunta" className="max-h-96 w-full object-contain" loading="lazy" onError={() => setBroken((b) => [...b, a.id])} style={{ background: "var(--surface-alt)" }} /> : null}
-                <div className="flex items-center gap-2 pl-3 pr-0.5">
-                  {web ? (
-                    <a href={a.url} target="_blank" rel="noreferrer" className="small min-w-0 flex-1 break-all py-2.5 font-semibold underline" style={{ color: "var(--accent-text)" }}>{a.url}</a>
-                  ) : (
-                    <span className="small dim flex-1 py-2.5">{image ? "Guardada en la nota" : "Este adjunto no se puede abrir"}</span>
-                  )}
-                  <button type="button" aria-label="Quitar adjunto" onClick={() => remove(a.id)} className="icon-btn"><Trash2 size={18} aria-hidden /></button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-      <label htmlFor="attach-file" className="btn mt-2.5 w-full"><ImagePlus size={18} aria-hidden /> Añadir una imagen</label>
-      <input id="attach-file" type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void attach(file); }} />
-      <form
-        className="mt-2 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const raw = url.trim();
-          if (!raw) return setError("Pega primero la dirección.");
-          const full = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
-          let ok = false;
-          try {
-            ok = /^https?:$/.test(new URL(full).protocol) && /\./.test(new URL(full).hostname);
-          } catch {
-            ok = false;
-          }
-          if (!ok) return setError("Eso no es una dirección web. Debe parecerse a https://sitio.com");
-          setError("");
-          const kind = /\.(png|jpe?g|gif|webp|avif|svg)(\?|#|$)/i.test(full) ? "imagen" : "enlace";
-          addAttachment.mutate({ noteId: note.id, url: full, kind }, { onSuccess: () => setUrl("") });
-        }}
-      >
-        <input aria-label="Dirección de un enlace o imagen" inputMode="url" value={url} onChange={(e) => { setUrl(e.target.value); setError(""); }} placeholder="O pega un enlace" className="field min-w-0 flex-1" />
-        <button type="submit" className="btn">Añadir</button>
       </form>
       {error ? <p className="error" role="alert">{error}</p> : null}
     </section>

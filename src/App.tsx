@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Eraser, Layers, Settings, TriangleAlert } from "lucide-react";
-import { api, storage } from "./api";
-import { download, isOverdue, type State } from "./lib";
+import { api, dailyCopy, moveFilesOut, pack, remindersOf, storage } from "./api";
+import { FilesPage, SaveSheet } from "./Attach";
+import { download, isOverdue, noteName, type State } from "./lib";
 import { Home } from "./Home";
 import { BundleView } from "./BundleView";
 import { NoteEditor } from "./NoteEditor";
 import { Tray } from "./Tray";
-import { RemindersPage, SettingsPage, TrashPage, exportEverything } from "./Pages";
-import { go, native, up, useScreen, type Screen } from "./nav";
+import { RemindersPage, SettingsPage, TrashPage, exportEverything, phoneNotes } from "./Pages";
+import { go, native, onOpen, up, useScreen, type Screen } from "./nav";
+import { tellPhone } from "./phone";
+import { can, sendFile, shellStatus, takeIncoming, type Incoming } from "./shell";
 import { ToastHost, useSay } from "./ui";
 
 type Tone = "claro" | "oscuro" | "oled";
 
-function useTone(theme: string): Tone {
+function useTone(theme: string, nightOled: boolean): Tone {
   const dark = useSyncExternalStore(
     (l) => {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -23,7 +26,7 @@ function useTone(theme: string): Tone {
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
   if (theme === "claro" || theme === "oscuro" || theme === "oled") return theme;
-  return dark ? "oscuro" : "claro";
+  return dark ? (nightOled ? "oled" : "oscuro") : "claro";
 }
 
 /** Reloj de la app: un aviso vence aunque nadie toque nada. */
@@ -84,11 +87,128 @@ function StorageNotices() {
   );
 }
 
+interface PhoneAction { type: "hecha" | "posponer"; note: number; from: number; at: number }
+
+/** Lo que pasó fuera de Atlas mientras no miraba: botones de los avisos y cosas compartidas. */
+function useInbox(state: State): [Incoming | null, () => void] {
+  const queryClient = useQueryClient();
+  const say = useSay();
+  const [incoming, setIncoming] = useState<Incoming | null>(null);
+  const now = useRef(state);
+  now.current = state;
+  useEffect(() => {
+    let busy = false;
+    const look = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        const got = await takeIncoming();
+        if (got) setIncoming(got);
+        const actions = can("avisos") ? (JSON.parse(native()?.takeActions?.() || "[]") as PhoneAction[]) : [];
+        for (const a of actions) {
+          const note = now.current.notes.find((n) => n.id === a.note);
+          if (!note) continue;
+          if (a.type === "hecha") await api.updateNote({ id: note.id, completed: true });
+          else {
+            // Posponer uno que se repite no mueve los siguientes.
+            const all = remindersOf(note);
+            const old = all.find((r) => r.at === a.from);
+            const later = { at: a.at, repeat: "ninguna", days: [], level: old?.level ?? "normal" };
+            await api.setReminders({ noteId: note.id, reminders: [...all.filter((r) => r !== old || r.repeat !== "ninguna"), later] });
+          }
+        }
+        if (actions.length > 0) await queryClient.invalidateQueries({ queryKey: ["state"] });
+      } catch {
+        // Un mensaje ilegible del teléfono no detiene a Atlas.
+      } finally {
+        busy = false;
+      }
+    };
+    void look();
+    const w = window as unknown as { AtlasInbox?: () => void };
+    w.AtlasInbox = () => void look();
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      delete w.AtlasInbox;
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [queryClient, say]);
+  return [incoming, () => setIncoming(null)];
+}
+
+const DAY = 86_400_000;
+/** El respaldo que se guarda solo en Descargas/Atlas. */
+async function autoBackup(settings: Record<string, string>): Promise<void> {
+  const every = settings.autoBackup ?? "diario";
+  const phone = shellStatus();
+  if (!can("copias") || !phone || every === "no") return;
+  if (Date.now() - phone.lastBackup < (every === "semanal" ? 7 : 1) * DAY - 3_600_000) return;
+  const { data } = await api.exportAll({ phone: phoneNotes() });
+  const { blob, ext } = await pack(data);
+  const d = new Date();
+  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, "0")).join("-");
+  await sendFile(blob, `atlas-automatico-${day}.${ext === "json" ? "atlas.json" : "atlas.zip"}`, "copia");
+}
+
+/** Cuidado de los datos al abrir: fotos a su sitio, copia del día y respaldo. */
+function useUpkeep(state: State): void {
+  const queryClient = useQueryClient();
+  const settings = useRef(state.settings);
+  settings.current = state.settings;
+  useEffect(() => {
+    const care = async () => {
+      if ((await moveFilesOut()).moved > 0) await queryClient.invalidateQueries({ queryKey: ["state"] });
+      await dailyCopy();
+      await autoBackup(settings.current);
+    };
+    const run = () => { if (document.visibilityState === "visible") void care().catch(() => {}); };
+    const t = setTimeout(run, 1200);
+    document.addEventListener("visibilitychange", run);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("visibilitychange", run);
+    };
+  }, [queryClient]);
+  useEffect(() => {
+    const t = setTimeout(() => void tellPhone(state), 350);
+    return () => clearTimeout(t);
+  }, [state]);
+}
+
 function Shell({ state }: { state: State }) {
   const screen = useScreen();
   const say = useSay();
   const now = useClock();
   const overdue = state.notes.filter((n) => isOverdue(n) && !n.trashed);
+  const [incoming, dropIncoming] = useInbox(state);
+  useUpkeep(state);
+
+  // «#/nueva/3»: un acceso directo crea la nota y la abre.
+  const queryClient = useQueryClient();
+  const latest = useRef(state);
+  latest.current = state;
+  useEffect(() => {
+    const open = (hash: string) => {
+      const id = /^#\/nueva\/(\d+)$/.exec(hash)?.[1];
+      if (!id) return false;
+      const target = latest.current.bundles.find((b) => b.id === Number(id));
+      if (!target) say("Ese bundle ya no existe.");
+      else {
+        void api.createNote({ bundleId: target.id }).then(async (r) => {
+          await queryClient.invalidateQueries({ queryKey: ["state"] });
+          go({ name: "bundle", bundleId: target.id });
+          setTimeout(() => go({ name: "note", bundleId: target.id, noteId: r.id }), 60);
+        });
+      }
+      return true;
+    };
+    const first = window.location.hash;
+    if (/^#\/nueva\//.test(first)) {
+      window.history.replaceState({ atlasPrev: null }, "", "#/");
+      open(first);
+    }
+    return onOpen(open);
+  }, [queryClient, say]);
 
   // Con la app abierta, un recordatorio que vence se anuncia solo.
   const seen = useRef<Set<string> | null>(null);
@@ -101,7 +221,11 @@ function Shell({ state }: { state: State }) {
       seen.current.add(key);
       // Una fecha puesta ya en el pasado no es un aviso que acaba de sonar.
       if ((n.reminderAt ?? 0) < now - 120_000) continue;
-      say(`Aviso: ${n.title || "nota sin título"}`, {
+      // Con la app de Android avisa el teléfono; lo discreto solo cuenta en la barra.
+      if (can("avisos") || n.reminderLevel === "silencioso") continue;
+      if (n.reminderLevel === "alarma") navigator.vibrate?.([300, 150, 300]);
+      say(`Aviso: ${noteName(n)}`, {
+        sticky: n.reminderLevel === "alarma",
         action: { label: "Abrir", run: () => go({ name: "note", bundleId: n.bundleId, noteId: n.id }) },
       });
     }
@@ -113,6 +237,7 @@ function Shell({ state }: { state: State }) {
   else if (screen.name === "bandeja") page = <Tray />;
   else if (screen.name === "avisos") page = <RemindersPage state={state} />;
   else if (screen.name === "ajustes") page = <SettingsPage state={state} />;
+  else if (screen.name === "archivos") page = <FilesPage state={state} />;
   else if (screen.name === "papelera") page = <TrashPage state={state} />;
   else if (!bundle) page = <Missing text="Ese bundle ya no existe." />;
   else if (screen.name === "bundle") page = <BundleView key={bundle.id} state={state} bundle={bundle} />;
@@ -126,7 +251,7 @@ function Shell({ state }: { state: State }) {
   }
 
   const tab: Screen["name"] =
-    screen.name === "bundle" || screen.name === "note" ? "home" : screen.name === "papelera" ? "ajustes" : screen.name;
+    screen.name === "bundle" || screen.name === "note" ? "home" : screen.name === "papelera" || screen.name === "archivos" ? "ajustes" : screen.name;
   const item = (name: "home" | "bandeja" | "avisos" | "ajustes", label: string, icon: ReactNode, badge = 0) => (
     <button
       key={name}
@@ -153,6 +278,7 @@ function Shell({ state }: { state: State }) {
     <>
       <StorageNotices />
       {page}
+      {incoming ? <SaveSheet state={state} incoming={incoming} onClose={dropIncoming} /> : null}
       <nav aria-label="Navegación principal" className="nav">
         <div>
           {item("home", "Bundles", <Layers size={21} />)}
@@ -170,7 +296,7 @@ export function App() {
   const stateQuery = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
   const state: State | undefined = stateQuery.data;
   const settings = state?.settings ?? {};
-  const tone = useTone(settings.theme ?? "sistema");
+  const tone = useTone(settings.theme ?? "sistema", settings.nightOled === "si");
   const font = ["redonda", "clasica", "mono"].includes(settings.font ?? "") ? settings.font : "redonda";
   const rootStyle = useMemo(
     () => ({ "--note-size": `${settings.textSize ?? "16"}px`, "--note-leading": settings.lineHeight ?? "1.6" }) as CSSProperties,

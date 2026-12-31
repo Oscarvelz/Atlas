@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, Trash2, X } from "lucide-react";
 import { api } from "./api";
-import { BUNDLE_COLORS, plural, type State, type Tag, type TagAction } from "./lib";
-import { ColorRow, Confirm, Field, Toggle, tagStyle, useMut, useSay } from "./ui";
+import { BUNDLE_COLORS, plural, tagsFor, type State, type Tag, type TagAction } from "./lib";
+import { TagPick } from "./Attach";
+import { ColorRow, Confirm, Field, Segmented, Sheet, Toggle, tagStyle, useMut, useSay } from "./ui";
 
 export function TagManager({ state, bundleId }: { state: State; bundleId: number | null }) {
   const createTag = useMut(api.createTag);
@@ -79,18 +80,17 @@ function TagRow({ state, tag, onMove, isFirst, isLast }: {
   const save = (patch: Partial<Pick<Tag, "name" | "color" | "isTask" | "actions">>) => updateTag.mutate({ id: tag.id, ...patch });
   const uses = state.notes.filter((n) => n.tagIds.includes(tag.id)).length;
 
-  const archive = tag.actions.some((a) => a.type === "archivar");
-  const moveTo = tag.actions.find((a) => a.type === "mover")?.bundleId ?? null;
-  const swapTo = tag.actions.find((a) => a.type === "intercambiar")?.tagId ?? null;
-  const setActions = (a: boolean, m: number | null, s: number | null) => {
-    const actions: TagAction[] = [];
-    if (a) actions.push({ type: "archivar" });
-    if (m != null) actions.push({ type: "mover", bundleId: m });
-    if (s != null) actions.push({ type: "intercambiar", tagId: s });
-    save({ actions });
+  const [adding, setAdding] = useState(false);
+  const label = (a: TagAction): string => {
+    if (a.type === "archivar") return "Archivar la nota";
+    if (a.type === "completar") return "Marcarla hecha";
+    if (a.type === "mover") {
+      const b = state.bundles.find((x) => x.id === a.bundleId)?.name ?? "un bundle borrado";
+      const names = (a.tagIds ?? []).map((id) => state.tags.find((t) => t.id === id)?.name).filter(Boolean);
+      return a.tags === "elegir" ? `Mover a ${b}, eligiendo etiquetas` : a.tags === "fijas" && names.length > 0 ? `Mover a ${b} con ${names.join(", ")}` : `Mover a ${b}`;
+    }
+    return `Cambiar por ${state.tags.find((t) => t.id === a.tagId)?.name ?? "otra"}${a.archive ? " y archivar" : ""}`;
   };
-  const swaps = state.tags.filter((t) => t.id !== tag.id && (t.bundleId === tag.bundleId || t.bundleId === null));
-  const targets = state.bundles.filter((b) => !b.archived && b.id !== tag.bundleId);
 
   return (
     <div style={tagStyle(tag.color)}>
@@ -117,35 +117,19 @@ function TagRow({ state, tag, onMove, isFirst, isLast }: {
           <Toggle label="Etiqueta de tarea" hint="Las notas con esta etiqueta se pueden marcar completas." checked={tag.isTask} onChange={(isTask) => save({ isTask })} />
           <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
             <h4 className="font-bold">Botones que pone en sus notas</h4>
-            <Toggle label="Archivar la nota" checked={archive} onChange={(v) => setActions(v, moveTo, swapTo)} />
-            {targets.length > 0 ? (
-              <div className="mt-2">
-                <Field label="Mover la nota a otro bundle">
-                  {(id) => (
-                    <select id={id} value={moveTo ?? ""} onChange={(e) => setActions(archive, e.target.value === "" ? null : Number(e.target.value), swapTo)} className="field">
-                      <option value="">Sin este botón</option>
-                      {targets.map((b) => <option key={b.id} value={b.id}>Mover a {b.name}</option>)}
-                    </select>
-                  )}
-                </Field>
+            <p className="tiny dim mt-0.5">Salen en la nota, en su tarjeta y en el tablero.</p>
+            {tag.actions.map((a, i) => (
+              <div key={i} className="mt-1.5 flex items-center rounded-xl pl-3" style={{ background: "var(--surface-alt)" }}>
+                <span className="small min-w-0 flex-1 py-2 font-semibold" style={{ overflowWrap: "anywhere" }}>{label(a)}</span>
+                <button type="button" aria-label={`Quitar el botón ${label(a)}`} onClick={() => save({ actions: tag.actions.filter((_, k) => k !== i) })} className="icon-btn"><X size={18} aria-hidden /></button>
               </div>
-            ) : null}
-            {swaps.length > 0 ? (
-              <div className="mt-3">
-                <Field label="Cambiar esta etiqueta por otra">
-                  {(id) => (
-                    <select id={id} value={swapTo ?? ""} onChange={(e) => setActions(archive, moveTo, e.target.value === "" ? null : Number(e.target.value))} className="field">
-                      <option value="">Sin este botón</option>
-                      {swaps.map((t) => <option key={t.id} value={t.id}>Cambiar por {t.name}</option>)}
-                    </select>
-                  )}
-                </Field>
-              </div>
-            ) : null}
+            ))}
+            <button type="button" onClick={() => setAdding(true)} className="btn btn-sm mt-2"><Plus size={16} aria-hidden /> Añadir un botón</button>
           </div>
           <button type="button" onClick={() => setConfirmDelete(true)} className="btn btn-danger w-full"><Trash2 size={17} aria-hidden /> Borrar etiqueta</button>
         </div>
       ) : null}
+      {adding ? <ActionSheet state={state} tag={tag} onClose={() => setAdding(false)} onAdd={(a) => { setAdding(false); save({ actions: [...tag.actions, a] }); }} /> : null}
       {confirmDelete ? (
         <Confirm
           title={`Borrar «${tag.name}»`}
@@ -159,5 +143,56 @@ function TagRow({ state, tag, onMove, isFirst, isLast }: {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Un botón nuevo para las notas que lleven la etiqueta. */
+function ActionSheet({ state, tag, onClose, onAdd }: { state: State; tag: Tag; onClose: () => void; onAdd: (a: TagAction) => void }) {
+  const targets = state.bundles.filter((b) => !b.archived && b.id !== tag.bundleId);
+  const swaps = state.tags.filter((t) => t.id !== tag.id && (t.bundleId === tag.bundleId || t.bundleId === null));
+  const has = (type: TagAction["type"]) => tag.actions.some((a) => a.type === type);
+  const kinds = [
+    ...(targets.length > 0 ? [{ value: "mover", label: "Mover la nota a otro bundle" }] : []),
+    ...(swaps.length > 0 ? [{ value: "intercambiar", label: "Cambiar esta etiqueta por otra" }] : []),
+    ...(has("completar") ? [] : [{ value: "completar", label: "Marcar la nota hecha" }]),
+    ...(has("archivar") ? [] : [{ value: "archivar", label: "Archivar la nota" }]),
+  ] as { value: TagAction["type"]; label: string }[];
+  const [type, setType] = useState<TagAction["type"] | "">(kinds[0]?.value ?? "");
+  const [bundleId, setBundleId] = useState(targets[0]?.id ?? 0);
+  const [how, setHow] = useState<"nada" | "fijas" | "elegir">("nada");
+  const [tagIds, setTagIds] = useState<number[]>([]);
+  const [tagId, setTagId] = useState(swaps[0]?.id ?? 0);
+  const [archive, setArchive] = useState(false);
+  const target = state.bundles.find((b) => b.id === bundleId);
+  const add = () => {
+    if (type === "mover") onAdd({ type, bundleId, ...(how === "nada" ? {} : { tags: how, tagIds: how === "fijas" ? tagIds : [] }) });
+    else if (type === "intercambiar") onAdd({ type, tagId, ...(archive ? { archive } : {}) });
+    else if (type) onAdd({ type });
+  };
+  return (
+    <Sheet title={`Botón para «${tag.name}»`} onClose={onClose}>
+      {kinds.length === 0 ? <p className="small dim">Ya tiene todos los botones que puede llevar.</p> : (
+        <div className="space-y-4">
+          <Field label="Al tocarlo">{(id) => <select id={id} value={type} onChange={(e) => setType(e.target.value as TagAction["type"])} className="field">{kinds.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select>}</Field>
+          {type === "mover" ? (
+            <>
+              <Field label="A qué bundle">{(id) => <select id={id} value={bundleId} onChange={(e) => { setBundleId(Number(e.target.value)); setTagIds([]); }} className="field">{targets.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>
+              <div>
+                <span className="label">Etiquetas que tendrá allí</span>
+                <Segmented label="Etiquetas que tendrá allí" value={how} onChange={setHow} options={[{ value: "nada", label: "Ninguna" }, { value: "fijas", label: "Siempre estas" }, { value: "elegir", label: "Preguntar" }]} />
+              </div>
+              {how === "fijas" && target ? (tagsFor(state, target).length > 0 ? <TagPick label={`Etiquetas de ${target.name}`} tags={tagsFor(state, target)} value={tagIds} onChange={setTagIds} /> : <p className="small dim">«{target.name}» todavía no tiene etiquetas.</p>) : null}
+            </>
+          ) : null}
+          {type === "intercambiar" ? (
+            <>
+              <Field label="Por cuál">{(id) => <select id={id} value={tagId} onChange={(e) => setTagId(Number(e.target.value))} className="field">{swaps.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}</Field>
+              <Toggle label="Y archivar la nota" checked={archive} onChange={setArchive} />
+            </>
+          ) : null}
+          <button type="button" onClick={add} className="btn btn-main w-full">Añadir botón</button>
+        </div>
+      )}
+    </Sheet>
   );
 }

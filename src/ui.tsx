@@ -3,24 +3,41 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, Baby, BookOpen, Briefcase, Camera, ChefHat, Clapperboard, Code, Dog, Dumbbell, FileQuestion, Folder,
-  Gamepad2, Gift, GraduationCap, Heart, Home, Leaf, Lightbulb, Music, NotebookPen, Plane, ShoppingCart, Star, Wallet,
-  Wrench, X, type LucideIcon,
+  Apple, ArrowLeft, ChevronDown, Baby, Bath, Bed, Bike, BookOpen, Bookmark, Brain, Briefcase, Bus, Cake, Calculator,
+  CalendarDays, Camera, Car, Cat, ChefHat, Church, Clapperboard, Code, Coffee, CreditCard, Dog, Dumbbell,
+  FileQuestion, Fish, FlaskConical, Flower2, Folder, Gamepad2, Gift, GraduationCap, Hammer, Headphones, Heart,
+  Home, KeyRound, Languages, Laptop, Leaf, Lightbulb, ListTodo, MapPin, MessageCircle, Moon, Mountain, Music,
+  Newspaper, NotebookPen, Package, Palette, PartyPopper, PenLine, Phone, PiggyBank, Pill, Pizza, Plane, Receipt,
+  Shield, Shirt, ShoppingCart, Star, Stethoscope, Store, Sun, Target, TreePine, Trophy, Tv, Users, Wallet, Wrench,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 import { api, storage, type UndoPoint } from "./api";
 import { inkOn } from "./lib";
 import { useOverlay } from "./nav";
 
 export const BUNDLE_ICON_MAP: Record<string, LucideIcon> = {
-  NotebookPen, ChefHat, Clapperboard, BookOpen, Briefcase, Home, Heart, Dumbbell, Music, ShoppingCart, Plane, Wallet,
-  GraduationCap, Lightbulb, Star, Folder, Camera, Code, Baby, Dog, Wrench, Leaf, Gamepad2, Gift,
+  NotebookPen, ChefHat, Clapperboard, BookOpen, Briefcase, Home, Heart, Dumbbell, Music, ShoppingCart, Plane,
+  Wallet, GraduationCap, Lightbulb, Star, Folder, Camera, Code, Baby, Dog, Wrench, Leaf, Gamepad2, Gift, Brain,
+  Stethoscope, Pill, Users, MessageCircle, CalendarDays, ListTodo, Target, Trophy, Bookmark, FlaskConical,
+  Calculator, Languages, PenLine, Newspaper, Tv, Headphones, Palette, Car, Bike, Bus, MapPin, Mountain, TreePine,
+  Flower2, Sun, Moon, Coffee, Pizza, Apple, Shirt, Bed, Bath, Cat, Fish, PartyPopper, Cake, CreditCard, PiggyBank,
+  Receipt, Store, Package, Phone, Laptop, KeyRound, Shield, Hammer, Church,
 };
 const ICON_NAMES: Record<string, string> = {
   NotebookPen: "cuaderno", ChefHat: "cocina", Clapperboard: "cine", BookOpen: "libro", Briefcase: "trabajo",
   Home: "casa", Heart: "corazón", Dumbbell: "ejercicio", Music: "música", ShoppingCart: "compras", Plane: "viaje",
   Wallet: "cartera", GraduationCap: "estudio", Lightbulb: "idea", Star: "estrella", Folder: "carpeta",
   Camera: "cámara", Code: "código", Baby: "bebé", Dog: "perro", Wrench: "herramienta", Leaf: "hoja",
-  Gamepad2: "juego", Gift: "regalo",
+  Gamepad2: "juego", Gift: "regalo", Brain: "mente", Stethoscope: "salud", Pill: "medicina", Users: "personas",
+  MessageCircle: "conversación", CalendarDays: "calendario", ListTodo: "tareas", Target: "meta", Trophy: "logro",
+  Bookmark: "marcador", FlaskConical: "ciencia", Calculator: "cálculo", Languages: "idiomas", PenLine: "escritura",
+  Newspaper: "noticias", Tv: "televisión", Headphones: "audífonos", Palette: "arte", Car: "auto",
+  Bike: "bicicleta", Bus: "autobús", MapPin: "lugar", Mountain: "montaña", TreePine: "árbol", Flower2: "flor",
+  Sun: "sol", Moon: "luna", Coffee: "café", Pizza: "pizza", Apple: "manzana", Shirt: "ropa", Bed: "descanso",
+  Bath: "baño", Cat: "gato", Fish: "pez", PartyPopper: "fiesta", Cake: "cumpleaños", CreditCard: "tarjeta",
+  PiggyBank: "ahorro", Receipt: "recibo", Store: "tienda", Package: "paquete", Phone: "teléfono",
+  Laptop: "computadora", KeyRound: "llave", Shield: "seguridad", Hammer: "martillo", Church: "iglesia",
 };
 
 export function BundleIconView({ name, size = 22 }: { name: string; size?: number }) {
@@ -31,7 +48,7 @@ export function BundleIconView({ name, size = 22 }: { name: string; size?: numbe
 // ---------- Avisos breves ----------
 
 interface ToastData { id: number; text: string; undo?: UndoPoint; action?: { label: string; run: () => void }; sticky?: boolean }
-type Say = (text: string, opts?: { undo?: boolean; action?: ToastData["action"] }) => void;
+type Say = (text: string, opts?: { undo?: boolean; action?: ToastData["action"]; sticky?: boolean }) => void;
 const ToastContext = createContext<Say>(() => {});
 export const useSay = () => useContext(ToastContext);
 
@@ -41,12 +58,12 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const say = useCallback<Say>((text, opts = {}) => {
     const undo = opts.undo ? (api.lastChange() ?? undefined) : undefined;
-    setToast({ id: ++seq.current, text, undo, action: opts.action });
+    setToast({ id: ++seq.current, text, undo, action: opts.action, sticky: opts.sticky });
   }, []);
   // Un «Deshacer» vale hasta el siguiente cambio: después borraría trabajo.
   useEffect(() => storage.onChange(() => setToast((t) => (t?.undo ? null : t))), []);
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.sticky) return;
     const t = setTimeout(() => setToast(null), toast.undo || toast.action ? 9000 : 4500);
     return () => clearTimeout(t);
   }, [toast]);
@@ -245,11 +262,14 @@ export function ColorRow({ value, onChange, colors, label }: {
 }
 
 export function IconGrid({ value, onChange, color }: { value: string; onChange: (icon: string) => void; color: string }) {
+  const names = Object.keys(BUNDLE_ICON_MAP);
+  // Se abre entera sola si el icono de ahora está más abajo.
+  const [all, setAll] = useState(names.indexOf(value) >= 24);
   return (
     <div>
       <span className="label">Icono</span>
       <div className="grid grid-cols-6 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="Icono">
-        {Object.keys(BUNDLE_ICON_MAP).map((name) => {
+        {(all ? names : names.slice(0, 24)).map((name) => {
           const on = value === name;
           return (
             <button key={name} type="button" role="radio" aria-checked={on} aria-label={`Icono ${ICON_NAMES[name] ?? name}`} onClick={() => onChange(name)} className="flex h-11 items-center justify-center rounded-xl" style={{ background: on ? color : "var(--surface-alt)", color: on ? inkOn(color) : "var(--text)" }}>
@@ -258,6 +278,7 @@ export function IconGrid({ value, onChange, color }: { value: string; onChange: 
           );
         })}
       </div>
+      <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="btn btn-sm btn-plain -ml-3 mt-1">{all ? "Ver menos iconos" : `Ver los ${names.length} iconos`}</button>
     </div>
   );
 }
@@ -273,6 +294,23 @@ export function Toggle({ label, checked, onChange, hint }: {
       </span>
       <span className="switch" aria-hidden />
     </button>
+  );
+}
+
+/** Sección que se abre y se cierra dentro de una ventana larga. */
+export function Fold({ title, hint, startOpen = false, children }: { title: string; hint?: string; startOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <section className="rounded-2xl border" style={{ borderColor: "var(--border)" }}>
+      <button type="button" aria-expanded={open} aria-label={`${title}, sección`} onClick={() => setOpen(!open)} className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="section block">{title}</span>
+          {hint && !open ? <span className="tiny dim block" style={{ overflowWrap: "anywhere" }}>{hint}</span> : null}
+        </span>
+        <ChevronDown size={19} aria-hidden className="dim shrink-0" style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 160ms" }} />
+      </button>
+      {open ? <div className="px-3.5 pb-4 pt-1">{children}</div> : null}
+    </section>
   );
 }
 

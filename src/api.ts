@@ -1,12 +1,20 @@
 // Atlas (edición GitHub/PWA): capa de datos local.
 // Misma interfaz y mismas formas de datos que la edición de Muse,
-// pero todo vive en el dispositivo (localStorage, clave atlas.v1).
-// Sin servidor, sin cuenta.
+// pero todo vive en el dispositivo: el texto en localStorage (clave atlas.v1)
+// y las fotos y archivos en IndexedDB (src/files.ts). Sin servidor, sin cuenta.
+
+import { blobToDataUrl, dataUrlToBlob, dropCopy, getCopy, getFile, isRef, kindOf, putCopy, putFile, refKey, refsIn, sameBytes, allCopies, sweepFiles, toJpeg, type CopyRow } from "./files";
+import { makeZip, readZip } from "./zip";
 
 export interface TagAction {
-  type: "archivar" | "mover" | "intercambiar";
+  type: "archivar" | "mover" | "intercambiar" | "completar";
   bundleId?: number | null;
   tagId?: number | null;
+  /** Solo en «mover»: con qué etiquetas llega la nota. Sin nada, solo las globales. */
+  tags?: "elegir" | "fijas";
+  tagIds?: number[];
+  /** Solo en «intercambiar»: además archiva la nota. */
+  archive?: boolean;
   /** Solo dentro de plantillas: el nombre sobrevive aunque cambien los ids. */
   tagName?: string | null;
 }
@@ -43,14 +51,48 @@ export interface BundleDto {
   hideEmptyBacklog: boolean;
   hideColumnHeaders: boolean;
   openInReading: boolean;
+  /** Renglones de texto que enseña cada tarjeta. */
+  previewLines: number;
+  /** Miniaturas que enseña cada tarjeta. */
+  previewFiles: number;
+  showCreated: boolean;
+  /** Fondo de la nota según su primera etiqueta: no, suave o vivo. */
+  tagTint: string;
+  hideTintTag: boolean;
+  defaultTagIds: number[];
+  /** Etiquetas globales a la vista aquí; null, todas. */
+  globalTagIds: number[] | null;
+  itemOne: string;
+  itemMany: string;
+  board: boolean;
+  /** Etiquetas que son columna, en orden; null, todas las propias. */
+  boardColumns: number[] | null;
+  boardAll: boolean;
+  backlogName: string;
+  boardMove: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface AttachmentDto {
   id: number;
+  /** Web (https:), guardado (atlas-file:) o, en datos viejos, data:. */
   url: string;
   kind: string;
+  name?: string;
+  size?: number;
+  /** Vista previa de un enlace. */
+  site?: string;
+  text?: string;
+  image?: string;
+}
+
+/** Un recordatorio de la nota además del más próximo. */
+export interface ReminderDto {
+  at: number;
+  repeat: string;
+  days: number[];
+  level: string;
 }
 
 export interface NoteDto {
@@ -69,6 +111,11 @@ export interface NoteDto {
   reminderAt: number | null;
   reminderRepeat: string;
   reminderPersistent: boolean;
+  /** Semanal: días 0 a 6, domingo primero. Mensual: días 1 a 31. Vacío: el de la fecha. */
+  reminderDays: number[];
+  reminderLevel: string;
+  /** Los que siguen al más próximo, en orden. */
+  moreReminders: ReminderDto[];
   createdAt: string;
   updatedAt: string;
   tagIds: number[];
@@ -80,6 +127,8 @@ export interface GroupDto {
   name: string;
   position: number;
   parentId: number | null;
+  icon?: string;
+  collapsed?: boolean;
 }
 
 export interface TemplateDto {
@@ -136,13 +185,15 @@ export interface StorageStatus {
   saved: boolean;
   /** Hay una copia de datos que no se pudieron leer. */
   rescued: boolean;
+  /** Este navegador no deja guardar archivos: solo caben fotos pequeñas. */
+  noFiles: boolean;
 }
 
 // Mientras el dispositivo no acepte guardar, la verdad vive aquí: así lo
 // último que se escribió no desaparece al cambiar de pantalla.
 let unsaved: Store | null = null;
 let blocked = false;
-const status: StorageStatus = { saved: true, rescued: false };
+const status: StorageStatus = { saved: true, rescued: false, noFiles: false };
 const listeners = new Set<() => void>();
 const changeListeners = new Set<() => void>();
 let snapshot: StorageStatus = { ...status };
@@ -217,8 +268,23 @@ const NEW_BUNDLE = {
   archived: false, isExample: false, viewMode: "tarjetas", sortMode: "manual",
   remindersFirst: false, groupByTag: false, completedLast: false, coloredNotes: false,
   compactTags: false, rankNumbers: false, showTimestamps: false, hideEmptyBacklog: false,
-  hideColumnHeaders: false, openInReading: false,
+  hideColumnHeaders: false, openInReading: false, previewLines: 3, previewFiles: 1, showCreated: false,
+  tagTint: "no", hideTintTag: false, defaultTagIds: [] as number[], globalTagIds: null as number[] | null,
+  itemOne: "", itemMany: "", board: false, boardColumns: null as number[] | null, boardAll: false, backlogName: "",
+  boardMove: "ambas",
 };
+const NEW_NOTE = {
+  title: "", body: "", pinned: false, archived: false, trashed: false, completed: false, color: null as string | null,
+  reminderAt: null as number | null, reminderRepeat: "ninguna", reminderPersistent: false, reminderDays: [] as number[],
+  reminderLevel: "normal", moreReminders: [] as ReminderDto[], tagIds: [] as number[], attachments: [] as AttachmentDto[],
+};
+/** Lo que una plantilla guarda de la vista de su bundle. */
+const VIEW_KEYS = [
+  "viewMode", "sortMode", "remindersFirst", "groupByTag", "completedLast", "coloredNotes", "compactTags", "rankNumbers",
+  "showTimestamps", "hideEmptyBacklog", "hideColumnHeaders", "openInReading", "previewLines", "previewFiles", "showCreated",
+  "tagTint", "hideTintTag", "itemOne", "itemMany", "board", "boardAll", "backlogName", "boardMove",
+] as const;
+const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []);
 
 function cleanNote(n: Partial<NoteDto> & { id: number; bundleId: number }, t: string): NoteDto {
   return {
@@ -228,6 +294,9 @@ function cleanNote(n: Partial<NoteDto> & { id: number; bundleId: number }, t: st
     completed: Boolean(n.completed), color: typeof n.color === "string" ? n.color : null,
     position: num(n.position) ?? 0, reminderAt: num(n.reminderAt),
     reminderRepeat: str(n.reminderRepeat, "ninguna"), reminderPersistent: Boolean(n.reminderPersistent),
+    reminderDays: ids(n.reminderDays), reminderLevel: str(n.reminderLevel, "normal"),
+    moreReminders: list<ReminderDto>(n.moreReminders).filter((r) => num(r.at) != null)
+      .map((r) => ({ at: r.at, repeat: str(r.repeat, "ninguna"), days: ids(r.days), level: str(r.level, "normal") })),
     createdAt: str(n.createdAt, t), updatedAt: str(n.updatedAt, t),
     tagIds: Array.isArray(n.tagIds) ? n.tagIds.filter((x) => typeof x === "number") : [],
     attachments: list<AttachmentDto>(n.attachments).filter((a) => typeof a.url === "string"),
@@ -244,8 +313,44 @@ function cleanTag(t: Partial<TagDto> & { id: number }): TagDto {
 function cleanBundle(b: Partial<BundleDto> & { id: number }, t: string): BundleDto {
   return {
     ...NEW_BUNDLE, ...b, id: b.id, name: str(b.name, "Sin nombre"), description: str(b.description),
+    defaultTagIds: ids(b.defaultTagIds), globalTagIds: Array.isArray(b.globalTagIds) ? ids(b.globalTagIds) : null,
+    boardColumns: Array.isArray(b.boardColumns) ? ids(b.boardColumns) : null,
+    previewLines: num(b.previewLines) ?? NEW_BUNDLE.previewLines, previewFiles: num(b.previewFiles) ?? NEW_BUNDLE.previewFiles,
     position: num(b.position) ?? 0, createdAt: str(b.createdAt, t), updatedAt: str(b.updatedAt, t),
   };
+}
+
+/** Dos filas con el mismo número: la segunda recibe uno nuevo en vez de perderse. */
+function unique<T extends { id: number }>(rows: T[]): T[] {
+  let top = rows.reduce((m, r) => Math.max(m, num(r.id) ?? 0), 0);
+  const seen = new Set<number>();
+  return rows.map((r) => {
+    const id = num(r.id) != null && !seen.has(r.id) ? r.id : ++top;
+    seen.add(id);
+    return id === r.id ? r : { ...r, id };
+  });
+}
+
+// La bandeja vive en la sesión, pero también viaja en el respaldo.
+const TRAY_KEYS = ["atlas.tray", "atlas.tray.past", "atlas.tray.auto"];
+function trayData(): Record<string, string> {
+  try {
+    return Object.fromEntries(TRAY_KEYS.flatMap((k) => { const v = sessionStorage.getItem(k); return v ? [[k, v]] : []; }));
+  } catch {
+    return {};
+  }
+}
+function putTray(v: unknown): void {
+  if (!v || typeof v !== "object") return;
+  try {
+    for (const k of TRAY_KEYS) {
+      const x = (v as Record<string, unknown>)[k];
+      if (typeof x === "string") sessionStorage.setItem(k, x);
+      else sessionStorage.removeItem(k);
+    }
+  } catch {
+    // Sin almacenamiento de sesión no hay bandeja que reponer.
+  }
 }
 
 /** Completa campos que falten y rescata notas que quedaron sin bundle. */
@@ -355,13 +460,8 @@ function toState(store: Store): StateDto {
 function seed(store: Store): void {
   const t = nowIso();
   const recetas: BundleDto = {
-    id: ++store.seq.bundle, name: "Recetas", icon: "ChefHat", color: "#b6491f",
-    description: "Bundle de ejemplo: tus recetas guardadas.", groupId: null,
-    archived: false, isExample: true, position: 1, viewMode: "tarjetas",
-    sortMode: "manual", remindersFirst: false, groupByTag: false,
-    completedLast: false, coloredNotes: false, compactTags: false,
-    rankNumbers: false, showTimestamps: false, hideEmptyBacklog: false,
-    hideColumnHeaders: false, openInReading: false, createdAt: t, updatedAt: t,
+    ...NEW_BUNDLE, id: ++store.seq.bundle, name: "Recetas", icon: "ChefHat",
+    description: "Bundle de ejemplo: tus recetas guardadas.", isExample: true, position: 1, createdAt: t, updatedAt: t,
   };
   const porVer: BundleDto = {
     ...recetas, id: ++store.seq.bundle, name: "Por ver", icon: "Clapperboard",
@@ -379,10 +479,7 @@ function seed(store: Store): void {
   };
   store.tags.push(tagRapida, tagPendiente);
   const mk = (bundleId: number, title: string, body: string, position: number, tagIds: number[]): NoteDto => ({
-    id: ++store.seq.note, bundleId, title, body, pinned: false, archived: false,
-    trashed: false, completed: false, color: null, position, reminderAt: null,
-    reminderRepeat: "ninguna", reminderPersistent: false, createdAt: t, updatedAt: t,
-    tagIds, attachments: [],
+    ...NEW_NOTE, id: ++store.seq.note, bundleId, title, body, position, createdAt: t, updatedAt: t, tagIds,
   });
   store.notes.push(
     mk(recetas.id, "Arroz con pollo", "## Ingredientes\n\n- 2 tazas de arroz\n- 4 piezas de pollo\n- 1 cebolla y 2 dientes de ajo\n- Caldo, sal y comino\n\n## Pasos\n\n1. Sofríe el pollo hasta dorarlo.\n2. Añade la cebolla y el ajo.\n3. Echa el arroz y el caldo, tapa y cocina a fuego bajo 20 minutos.", 1, []),
@@ -409,6 +506,17 @@ function groupTree(s: Store, id: number): Set<number> {
   return ids;
 }
 
+/** Una etiqueta borrada tampoco queda en los ajustes que la nombraban. */
+function forgetTags(s: Store, gone: Set<number>): void {
+  const keep = (l: number[]) => l.filter((id) => !gone.has(id));
+  for (const b of s.bundles) {
+    b.defaultTagIds = keep(b.defaultTagIds);
+    if (b.globalTagIds) b.globalTagIds = keep(b.globalTagIds);
+    if (b.boardColumns) b.boardColumns = keep(b.boardColumns);
+  }
+  for (const t of s.tags) for (const a of t.actions) if (a.tagIds) a.tagIds = keep(a.tagIds);
+}
+
 /** Pone un subconjunto en el orden pedido sin mover de sitio a los demás. */
 function reorder(items: { id: number; position: number }[], ids: number[]): void {
   const sorted = [...items].sort((a, b) => a.position - b.position || a.id - b.id);
@@ -422,8 +530,18 @@ function reorder(items: { id: number; position: number }[], ids: number[]): void
 }
 
 /** Próxima fecha de un aviso que se repite, siempre después de ahora. */
-export function nextReminder(at: number, repeat: string, now = Date.now()): number {
+export function nextReminder(at: number, repeat: string, now = Date.now(), days: number[] = []): number {
   const base = new Date(at);
+  const lastDay = (d: Date) => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  if (days.length > 0 && (repeat === "semanal" || repeat === "mensual")) {
+    // Con días elegidos se recorre el calendario día a día.
+    const from = new Date(Math.max(at, now));
+    for (let k = 0; k < 64; k++) {
+      const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + k, base.getHours(), base.getMinutes());
+      const hit = repeat === "semanal" ? days.includes(d.getDay()) : days.some((x) => Math.min(x, lastDay(d)) === d.getDate());
+      if (hit && d.getTime() > now && d.getTime() > at) return d.getTime();
+    }
+  }
   for (let k = 1; k < 5000; k++) {
     const d = new Date(at);
     if (repeat === "diaria") d.setDate(base.getDate() + k);
@@ -432,12 +550,44 @@ export function nextReminder(at: number, repeat: string, now = Date.now()): numb
       // Un 31 en un mes de 30 cae en su último día, no en el mes siguiente.
       d.setDate(1);
       d.setMonth(base.getMonth() + (repeat === "anual" ? 12 * k : k));
-      const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      d.setDate(Math.min(base.getDate(), last));
+      d.setDate(Math.min(base.getDate(), lastDay(d)));
     }
     if (d.getTime() > now) return d.getTime();
   }
   return now + 86_400_000;
+}
+
+type Reminded = Pick<NoteDto, "reminderAt" | "reminderRepeat" | "reminderDays" | "reminderLevel" | "moreReminders">;
+/** Todos los recordatorios con fecha de una nota, el más próximo primero. */
+export function remindersOf(n: Reminded): ReminderDto[] {
+  if (n.reminderAt == null) return [];
+  return [{ at: n.reminderAt, repeat: n.reminderRepeat, days: n.reminderDays, level: n.reminderLevel }, ...n.moreReminders];
+}
+function setReminders(n: Reminded, all: ReminderDto[]): void {
+  const [first, ...rest] = all.slice().sort((a, b) => a.at - b.at);
+  n.reminderAt = first?.at ?? null;
+  n.reminderRepeat = first?.repeat ?? "ninguna";
+  n.reminderDays = first?.days ?? [];
+  n.reminderLevel = first?.level ?? "normal";
+  n.moreReminders = rest;
+}
+
+/**
+ * Marca una nota como hecha. Si le queda algún aviso que se repite o que
+ * todavía no llega, la nota sigue abierta y pasa a esa fecha.
+ */
+function finish(n: NoteDto, now = Date.now()): number | undefined {
+  const all = remindersOf(n);
+  const left = all.flatMap((r, i) =>
+    r.repeat !== "ninguna" ? [{ ...r, at: i === 0 || r.at <= now ? nextReminder(r.at, r.repeat, now, r.days) : r.at }]
+      : i > 0 && r.at > now && all[0]!.at <= now ? [r] : []);
+  if (left.length === 0) {
+    n.completed = true;
+    return undefined;
+  }
+  setReminders(n, left);
+  n.completed = false;
+  return n.reminderAt ?? undefined;
 }
 
 type Ok = { ok: true };
@@ -459,6 +609,26 @@ function portable(tags: TagDto[], actions: TagAction[]): TagAction[] {
   return actions.map((a) =>
     a.type === "intercambiar" ? { ...a, tagName: tags.find((t) => t.id === a.tagId)?.name ?? null } : a,
   );
+}
+
+/** Los botones de una etiqueta guardan ids: aquí se traducen a los de ahora. */
+function translate(actions: TagAction[], bundleOf: (id: number) => number | undefined, tagOf: (id: number, a: TagAction) => number | undefined): TagAction[] {
+  return actions.flatMap((a): TagAction[] => {
+    if (a.type === "archivar" || a.type === "completar") return [{ type: a.type }];
+    if (a.type === "mover") {
+      const id = a.bundleId != null ? bundleOf(a.bundleId) : undefined;
+      if (id == null) return [];
+      return [{ type: "mover", bundleId: id, ...(a.tags ? { tags: a.tags, tagIds: (a.tagIds ?? []).map((x) => tagOf(x, {} as TagAction)).filter((x) => x != null) } : {}) }];
+    }
+    const id = tagOf(a.tagId ?? -1, a);
+    return id != null ? [{ type: "intercambiar", tagId: id, ...(a.archive ? { archive: true } : {}) }] : [];
+  });
+}
+
+/** Etiquetas que una nota conserva al llegar a otro bundle. */
+function arriving(s: Store, tagIds: number[], target: number, extra?: number[]): number[] {
+  const fits = (id: number) => { const t = s.tags.find((x) => x.id === id); return t != null && (t.bundleId === null || t.bundleId === target); };
+  return [...new Set([...tagIds.filter((id) => s.tags.find((t) => t.id === id)?.bundleId === null), ...(extra ?? [])].filter(fits))];
 }
 
 export const api = {
@@ -506,10 +676,20 @@ export const api = {
     });
   },
 
-  updateGroup(args: { id: number; name: string }): Promise<Ok> {
+  updateGroup(args: { id: number; name?: string; icon?: string; collapsed?: boolean; parentId?: number | null }): Promise<Ok> {
     return mutate((s) => {
-      const g = s.groups.find((x) => x.id === args.id);
-      if (g) g.name = args.name;
+      const { id, ...patch } = args;
+      const g = s.groups.find((x) => x.id === id);
+      // Un grupo no puede quedar dentro de sí mismo.
+      if (patch.parentId != null && groupTree(s, id).has(patch.parentId)) delete patch.parentId;
+      if (g) Object.assign(g, patch);
+      return OK;
+    });
+  },
+
+  reorderGroups(args: { ids: number[] }): Promise<Ok> {
+    return mutate((s) => {
+      reorder(s.groups, args.ids);
       return OK;
     });
   },
@@ -550,14 +730,8 @@ export const api = {
       const id = ++s.seq.bundle;
       const t = nowIso();
       s.bundles.push({
-        id, name: args.name, icon: args.icon ?? "NotebookPen",
-        color: args.color ?? "#b6491f", description: args.description ?? "",
-        groupId: args.groupId ?? null, archived: false, isExample: false,
-        position: nextPos(s.bundles), viewMode: "tarjetas", sortMode: "manual",
-        remindersFirst: false, groupByTag: false, completedLast: false,
-        coloredNotes: false, compactTags: false, rankNumbers: false,
-        showTimestamps: false, hideEmptyBacklog: false, hideColumnHeaders: false,
-        openInReading: false, createdAt: t, updatedAt: t,
+        ...structuredClone(NEW_BUNDLE), id, name: args.name, icon: args.icon ?? NEW_BUNDLE.icon, color: args.color ?? NEW_BUNDLE.color,
+        description: args.description ?? "", groupId: args.groupId ?? null, position: nextPos(s.bundles), createdAt: t, updatedAt: t,
       });
       return { id };
     });
@@ -588,6 +762,7 @@ export const api = {
           (a) => a.bundleId !== args.id && !(a.tagId != null && tagIds.has(a.tagId)),
         );
       }
+      forgetTags(s, tagIds);
       return OK;
     });
   },
@@ -647,47 +822,99 @@ export const api = {
       s.tags = s.tags.filter((t) => t.id !== args.id);
       for (const n of s.notes) n.tagIds = n.tagIds.filter((id) => id !== args.id);
       for (const t of s.tags) t.actions = t.actions.filter((a) => a.tagId !== args.id);
+      forgetTags(s, new Set([args.id]));
       return OK;
     });
   },
 
   // ---------- Notes ----------
-  createNote(args: { bundleId: number; title?: string; body?: string }): Promise<{ id: number }> {
+  createNote(args: { bundleId: number; title?: string; body?: string; tagIds?: number[]; attachments?: Omit<AttachmentDto, "id">[] }): Promise<{ id: number }> {
     return mutate((s) => {
       const id = ++s.seq.note;
       const t = nowIso();
       s.notes.push({
-        id, bundleId: args.bundleId, title: args.title ?? "", body: args.body ?? "",
-        pinned: false, archived: false, trashed: false, completed: false,
-        color: null, position: nextPos(s.notes.filter((n) => n.bundleId === args.bundleId)),
-        reminderAt: null, reminderRepeat: "ninguna", reminderPersistent: false,
-        createdAt: t, updatedAt: t, tagIds: [], attachments: [],
+        ...structuredClone(NEW_NOTE), id, bundleId: args.bundleId, title: args.title ?? "", body: args.body ?? "",
+        position: nextPos(s.notes.filter((n) => n.bundleId === args.bundleId)), createdAt: t, updatedAt: t,
+        tagIds: args.tagIds ?? [...(s.bundles.find((b) => b.id === args.bundleId)?.defaultTagIds ?? [])],
+        attachments: (args.attachments ?? []).map((a) => ({ ...a, id: ++s.seq.attachment })),
       });
       return { id };
     });
   },
 
-  batchCreateNotes(args: { bundleId: number; items: string[]; asTitle: boolean }): Promise<{ created: number }> {
+  /** Varias notas de una vez, para deshacerlas juntas. */
+  createNotes(args: { bundleId: number; notes: { title: string; body: string; attachments: Omit<AttachmentDto, "id">[] }[]; tagIds: number[] }): Promise<{ ids: number[] }> {
     return mutate((s) => {
       let position = nextPos(s.notes.filter((n) => n.bundleId === args.bundleId));
-      let created = 0;
       const t = nowIso();
-      for (const item of args.items) {
-        const text = item.trim();
-        if (!text) continue;
-        s.notes.push({
-          id: ++s.seq.note, bundleId: args.bundleId,
-          // Un título admite 300 letras; un renglón más largo va entero al cuerpo.
-          title: args.asTitle && text.length <= 300 ? text : "",
-          body: args.asTitle && text.length <= 300 ? "" : text,
-          pinned: false, archived: false, trashed: false, completed: false,
-          color: null, position: position++, reminderAt: null,
-          reminderRepeat: "ninguna", reminderPersistent: false,
-          createdAt: t, updatedAt: t, tagIds: [], attachments: [],
-        });
-        created++;
+      return {
+        ids: args.notes.map((x) => {
+          const id = ++s.seq.note;
+          s.notes.push({
+            ...structuredClone(NEW_NOTE), id, bundleId: args.bundleId, title: x.title, body: x.body, position: position++,
+            createdAt: t, updatedAt: t, tagIds: [...args.tagIds], attachments: x.attachments.map((a) => ({ ...a, id: ++s.seq.attachment })),
+          });
+          return id;
+        }),
+      };
+    });
+  },
+
+  batchCreateNotes(args: { bundleId: number; items: string[]; asTitle: boolean; tagIds?: number[] }): Promise<{ created: number }> {
+    // Un título admite 300 letras; un renglón más largo va entero al cuerpo.
+    const notes = args.items.map((x) => x.trim()).filter(Boolean)
+      .map((x) => (args.asTitle && x.length <= 300 ? { title: x, body: "", attachments: [] } : { title: "", body: x, attachments: [] }));
+    return api.createNotes({ bundleId: args.bundleId, notes, tagIds: args.tagIds ?? [] }).then((r) => ({ created: r.ids.length }));
+  },
+
+  /** El mismo cambio en varias notas: un solo «Deshacer» las devuelve todas. */
+  updateNotes(args: { ids: number[]; patch: { pinned?: boolean; archived?: boolean; trashed?: boolean; completed?: boolean; color?: string | null }; addTags?: number[]; removeTags?: number[] }): Promise<{ changed: number }> {
+    return mutate((s) => {
+      const set = new Set(args.ids), off = new Set(args.removeTags ?? []);
+      let changed = 0;
+      for (const n of s.notes) {
+        if (!set.has(n.id)) continue;
+        const { completed, ...patch } = args.patch;
+        Object.assign(n, patch);
+        if (completed === true && !n.completed) finish(n);
+        else if (completed === false) n.completed = false;
+        if (patch.trashed != null) n.trashedAt = patch.trashed ? nowIso() : null;
+        if (args.addTags || args.removeTags) n.tagIds = [...new Set([...n.tagIds.filter((id) => !off.has(id)), ...(args.addTags ?? [])])];
+        changed++;
       }
-      return { created };
+      return { changed };
+    });
+  },
+
+  /** Mueve o copia notas a otro bundle, con las etiquetas pedidas allí. */
+  sendNotes(args: { ids: number[]; bundleId: number; tagIds: number[]; copy: boolean }): Promise<{ sent: number }> {
+    return mutate((s) => {
+      if (!s.bundles.some((b) => b.id === args.bundleId)) throw new Error("Ese bundle ya no existe; las notas se quedan donde están.");
+      let position = nextPos(s.notes.filter((n) => n.bundleId === args.bundleId));
+      const t = nowIso();
+      const picked = args.ids.map((id) => s.notes.find((n) => n.id === id)).filter((n) => n != null);
+      for (const n of picked) {
+        const same = n.bundleId === args.bundleId;
+        const tagIds = same && args.copy ? [...new Set([...n.tagIds, ...args.tagIds])] : arriving(s, n.tagIds, args.bundleId, args.tagIds);
+        if (args.copy) {
+          s.notes.push({
+            ...structuredClone(n), id: ++s.seq.note, bundleId: args.bundleId, tagIds, position: position++, archived: false,
+            trashed: false, createdAt: t, updatedAt: t, attachments: n.attachments.map((a) => ({ ...a, id: ++s.seq.attachment })),
+          });
+        } else if (!same) Object.assign(n, { bundleId: args.bundleId, tagIds, position: position++ });
+      }
+      return { sent: picked.length };
+    });
+  },
+
+  setReminders(args: { noteId: number; reminders: ReminderDto[] }): Promise<Ok> {
+    return mutate((s) => {
+      const n = s.notes.find((x) => x.id === args.noteId);
+      if (n) {
+        setReminders(n, args.reminders);
+        if (args.reminders.length > 0) n.completed = false;
+      }
+      return OK;
     });
   },
 
@@ -704,11 +931,9 @@ export const api = {
       const edits =
         (patch.title != null && patch.title !== n.title) || (patch.body != null && patch.body !== n.body);
       let next: number | undefined;
-      if (patch.completed === true && n.reminderAt != null && n.reminderRepeat !== "ninguna") {
-        // Un aviso que se repite no se acaba: pasa a su próxima fecha.
-        next = nextReminder(n.reminderAt, n.reminderRepeat);
-        patch.completed = false;
-        patch.reminderAt = next;
+      if (patch.completed === true && n.reminderAt != null) {
+        next = finish(n);
+        delete patch.completed;
       }
       if (patch.reminderAt != null && patch.completed == null) patch.completed = false;
       if (patch.trashed === true) n.trashedAt = nowIso();
@@ -718,8 +943,7 @@ export const api = {
         // Las etiquetas propias del bundle de origen no viajan: en el
         // destino serían invisibles y quedarían pegadas a la nota.
         // Solo se conservan las etiquetas globales.
-        const globalIds = new Set(s.tags.filter((t) => t.bundleId === null).map((t) => t.id));
-        n.tagIds = n.tagIds.filter((id) => globalIds.has(id));
+        n.tagIds = arriving(s, n.tagIds, n.bundleId);
         n.position = nextPos(s.notes.filter((x) => x.bundleId === n.bundleId && x.id !== n.id));
       }
       if (edits) n.updatedAt = nowIso();
@@ -776,13 +1000,20 @@ export const api = {
     });
   },
 
-  addAttachment(args: { noteId: number; url: string; kind: "imagen" | "enlace" }): Promise<{ id: number }> {
+  addAttachments(args: { noteId: number; items: Omit<AttachmentDto, "id">[] }): Promise<{ ids: number[] }> {
     return mutate((s) => {
       const n = s.notes.find((x) => x.id === args.noteId);
       if (!n) throw new Error("La nota ya no existe.");
-      const id = ++s.seq.attachment;
-      n.attachments.push({ id, url: args.url, kind: args.kind });
-      return { id };
+      const added = args.items.map((a) => ({ ...a, id: ++s.seq.attachment }));
+      n.attachments.push(...added);
+      return { ids: added.map((a) => a.id) };
+    });
+  },
+
+  updateAttachment(args: { id: number; patch: Partial<Omit<AttachmentDto, "id" | "url">> }): Promise<Ok> {
+    return mutate((s) => {
+      for (const n of s.notes) for (const a of n.attachments) if (a.id === args.id) Object.assign(a, args.patch);
+      return OK;
     });
   },
 
@@ -802,14 +1033,9 @@ export const api = {
       const payload = {
         bundle: {
           name: bundle.name, icon: bundle.icon, color: bundle.color,
-          description: bundle.description, viewMode: bundle.viewMode,
-          sortMode: bundle.sortMode, remindersFirst: bundle.remindersFirst,
-          groupByTag: bundle.groupByTag, completedLast: bundle.completedLast,
-          coloredNotes: bundle.coloredNotes, compactTags: bundle.compactTags,
-          rankNumbers: bundle.rankNumbers, showTimestamps: bundle.showTimestamps,
-          hideEmptyBacklog: bundle.hideEmptyBacklog,
-          hideColumnHeaders: bundle.hideColumnHeaders,
-          openInReading: bundle.openInReading,
+          description: bundle.description,
+          ...Object.fromEntries(VIEW_KEYS.map((k) => [k, bundle[k]])),
+          defaultTags: bundle.defaultTagIds.map((id) => state.tags.find((t) => t.id === id)).filter((t) => t?.bundleId === bundle.id).map((t) => t!.name),
         },
         tags: state.tags
           .filter((t) => t.bundleId === bundle.id)
@@ -845,11 +1071,7 @@ export const api = {
         bundle: {
           name: args.name, icon: bundle?.icon ?? "NotebookPen",
           color: bundle?.color ?? "#b6491f", description: "",
-          viewMode: "tarjetas", sortMode: "manual", remindersFirst: false,
-          groupByTag: false, completedLast: false,
-          coloredNotes: bundle?.coloredNotes ?? false, compactTags: false,
-          rankNumbers: false, showTimestamps: false, hideEmptyBacklog: false,
-          hideColumnHeaders: false, openInReading: false,
+          coloredNotes: bundle?.coloredNotes ?? false,
         },
         tags: noteBundleTags.map((t) => ({
           name: t.name, color: t.color, position: t.position, isTask: t.isTask,
@@ -891,23 +1113,15 @@ export const api = {
       const b = payload.bundle;
       const t = nowIso();
       const bundle: BundleDto = {
+        ...structuredClone(NEW_BUNDLE),
+        ...(Object.fromEntries(VIEW_KEYS.filter((k) => typeof b[k] === typeof NEW_BUNDLE[k]).map((k) => [k, b[k]])) as Partial<BundleDto>),
         id: ++s.seq.bundle,
         name: args.name || String(b.name ?? tpl.name),
         icon: String(b.icon ?? "NotebookPen"),
         color: String(b.color ?? "#b6491f"),
         description: String(b.description ?? ""),
-        groupId: null, archived: false, isExample: false,
-        position: nextPos(s.bundles),
-        viewMode: String(b.viewMode ?? "tarjetas"),
-        sortMode: String(b.sortMode ?? "manual"),
-        remindersFirst: Boolean(b.remindersFirst), groupByTag: Boolean(b.groupByTag),
-        completedLast: Boolean(b.completedLast), coloredNotes: Boolean(b.coloredNotes),
-        compactTags: Boolean(b.compactTags), rankNumbers: Boolean(b.rankNumbers),
-        showTimestamps: Boolean(b.showTimestamps),
-        hideEmptyBacklog: Boolean(b.hideEmptyBacklog),
-        hideColumnHeaders: Boolean(b.hideColumnHeaders),
-        openInReading: Boolean(b.openInReading),
-        createdAt: t, updatedAt: t,
+        groupId: null, archived: false, isExample: false, position: nextPos(s.bundles), createdAt: t, updatedAt: t,
+        defaultTagIds: [], globalTagIds: null, boardColumns: null,
       };
       s.bundles.push(bundle);
       const tagIdByName = new Map<string, number>();
@@ -921,26 +1135,22 @@ export const api = {
       }
       for (const tag of s.tags) {
         if (tag.bundleId !== bundle.id) continue;
-        tag.actions = tag.actions.flatMap((a): TagAction[] => {
-          if (a.type === "archivar") return [{ type: "archivar" }];
-          if (a.type === "mover") {
-            return s.bundles.some((x) => x.id === a.bundleId) ? [{ type: "mover", bundleId: a.bundleId }] : [];
-          }
-          const old = s.tags.find((x) => x.id === a.tagId);
+        tag.actions = translate(tag.actions, (id) => (s.bundles.some((x) => x.id === id) ? id : undefined), (id, a) => {
+          const old = s.tags.find((x) => x.id === id);
           const name = a.tagName ?? old?.name;
-          const id = (name != null ? tagIdByName.get(name) : undefined) ?? (old?.bundleId === null ? old.id : undefined);
-          return id != null ? [{ type: "intercambiar", tagId: id }] : [];
+          // Las fijas de un «mover» son del bundle de destino y siguen siendo las mismas.
+          if (a.type == null) return old?.id;
+          return (name != null ? tagIdByName.get(name) : undefined) ?? (old?.bundleId === null ? old.id : undefined);
         });
       }
+      const wanted = Array.isArray(b.defaultTags) ? (b.defaultTags as string[]) : [];
+      bundle.defaultTagIds = wanted.map((n) => tagIdByName.get(n)).filter((x): x is number => x != null);
       for (const pn of payload.notes) {
         s.notes.push({
-          id: ++s.seq.note, bundleId: bundle.id, title: pn.title, body: pn.body,
-          pinned: pn.pinned, archived: false, trashed: false, completed: pn.completed,
-          color: pn.color, position: pn.position, reminderAt: null,
-          reminderRepeat: "ninguna", reminderPersistent: false,
-          createdAt: t, updatedAt: t,
+          ...structuredClone(NEW_NOTE), id: ++s.seq.note, bundleId: bundle.id, title: pn.title, body: pn.body,
+          pinned: pn.pinned, completed: pn.completed, color: pn.color, position: pn.position, createdAt: t, updatedAt: t,
           tagIds: pn.tagNames.map((n) => tagIdByName.get(n)).filter((x): x is number => x != null),
-          attachments: (pn.attachments ?? []).map((a) => ({ id: ++s.seq.attachment, url: a.url, kind: a.kind })),
+          attachments: (pn.attachments ?? []).map((a) => ({ ...a, id: ++s.seq.attachment })),
         });
       }
       return { id: bundle.id };
@@ -948,17 +1158,18 @@ export const api = {
   },
 
   // ---------- Export / import ----------
-  exportAll(_args: Record<string, never>): Promise<{ data: string }> {
+  /** Todo lo que Atlas guarda: datos, orden, ajustes, plantillas y la bandeja. */
+  exportAll(args: { phone?: Record<string, unknown> }): Promise<{ data: string }> {
     const s = load();
     const state = toState(s);
     const payloadById = new Map(s.templates.map((t) => [t.id, t.payload]));
     const data = JSON.stringify(
       {
-        app: "atlas", version: 1, exportedAt: nowIso(),
+        app: "atlas", version: 2, exportedAt: nowIso(),
         groups: state.groups, bundles: state.bundles, tags: state.tags,
         notes: state.notes,
-        templates: state.templates.map((t) => ({ name: t.name, payload: payloadById.get(t.id) ?? "{}" })),
-        settings: state.settings,
+        templates: state.templates.map((t) => ({ ...t, payload: payloadById.get(t.id) ?? "{}" })),
+        settings: state.settings, seq: s.seq, tray: trayData(), phone: args.phone ?? null,
       },
       null, 2,
     );
@@ -1006,20 +1217,37 @@ export const api = {
       const tags = list<TagDto>(parsed.tags).filter((x) => num(x.id) != null).map(cleanTag);
       const notes = list<NoteDto>(parsed.notes);
       const mode = parsed.kind === "bundle" ? "bundle" : "todo";
-      if (mode === "bundle" && bundles.length === 0) throw new Error("El archivo no trae ningún bundle.");
       if (mode === "todo") {
-        s.groups = []; s.bundles = []; s.tags = []; s.notes = []; s.templates = []; s.settings = {};
+        // Un respaldo completo vuelve tal cual: mismos números, orden y fechas.
+        const full = parsed as unknown as Store;
+        const old = normalize({
+          ...emptyStore(), ...(full.seq ? { seq: full.seq } : {}), seeded: true,
+          groups: unique(list<GroupDto>(full.groups)), bundles: unique(list<BundleDto>(full.bundles)),
+          tags: unique(list<TagDto>(full.tags)), notes: unique(list<NoteDto>(full.notes)),
+          templates: list<TemplateRow>(full.templates).filter((x) => typeof x.payload === "string")
+            .map((x, i) => ({ id: num(x.id) ?? i + 1, name: str(x.name, "Plantilla"), createdAt: str(x.createdAt, t), payload: x.payload })),
+          settings: Object.fromEntries(Object.entries(parsed.settings ?? {}).filter(([, v]) => typeof v === "string")) as Record<string, string>,
+        });
+        const alive = new Set(old.bundles.map((b) => b.id)), known = new Set(old.tags.map((x) => x.id));
+        old.tags = old.tags.filter((x) => x.bundleId === null || alive.has(x.bundleId));
+        for (const b of old.bundles) if (b.groupId != null && !old.groups.some((g) => g.id === b.groupId)) b.groupId = null;
+        for (const n of old.notes) n.tagIds = n.tagIds.filter((id) => known.has(id));
+        for (const k of Object.keys(old.seq) as (keyof Store["seq"])[]) old.seq[k] = Math.max(old.seq[k], s.seq[k]);
+        const skipped = list(full.notes).length - old.notes.length;
+        Object.assign(s, old);
+        putTray((parsed as { tray?: unknown }).tray);
+        return { ok: true as const, mode, bundles: bundles.length, notes: old.notes.length, skipped };
       }
+      if (mode === "bundle" && bundles.length === 0) throw new Error("El archivo no trae ningún bundle.");
       const groupIdMap = new Map<number, number>();
       for (const g of groups) {
-        if (mode === "bundle") {
-          const existing = s.groups.find((x) => x.name === g.name);
-          if (existing) { groupIdMap.set(g.id, existing.id); continue; }
-        }
+        const existing = s.groups.find((x) => x.name === g.name);
+        if (existing) { groupIdMap.set(g.id, existing.id); continue; }
         const id = ++s.seq.group;
         s.groups.push({
           id, name: str(g.name, "Grupo"), parentId: null,
-          position: mode === "bundle" ? nextPos(s.groups) : (num(g.position) ?? id),
+          position: nextPos(s.groups),
+          ...(typeof g.icon === "string" ? { icon: g.icon } : {}), ...(g.collapsed ? { collapsed: true } : {}),
         });
         groupIdMap.set(g.id, id);
       }
@@ -1036,14 +1264,14 @@ export const api = {
         s.bundles.push({
           ...cleanBundle(structuredClone(b), t), id, isExample: false,
           groupId: b.groupId != null ? (groupIdMap.get(b.groupId) ?? null) : null,
-          ...(mode === "bundle" ? { position: nextPos(s.bundles), archived: false } : {}),
+          position: nextPos(s.bundles), archived: false,
         });
         bundleIdMap.set(b.id, id);
       }
       const tagIdMap = new Map<number, number>();
       const added: TagDto[] = [];
       for (const tg of tags) {
-        if (tg.bundleId === null && mode === "bundle") {
+        if (tg.bundleId === null) {
           const global = s.tags.find((e) => e.bundleId === null && e.name === tg.name);
           if (global) { tagIdMap.set(tg.id, global.id); continue; }
         }
@@ -1057,15 +1285,14 @@ export const api = {
       // Los botones de las etiquetas guardan ids: hay que traducirlos a los
       // nuevos, o «Mover a…» llevaría la nota a otro bundle.
       for (const tag of added) {
-        tag.actions = tag.actions.flatMap((a): TagAction[] => {
-          if (a.type === "archivar") return [{ type: "archivar" }];
-          if (a.type === "mover") {
-            const id = a.bundleId != null ? bundleIdMap.get(a.bundleId) : undefined;
-            return id != null ? [{ type: "mover", bundleId: id }] : [];
-          }
-          const id = a.tagId != null ? tagIdMap.get(a.tagId) : undefined;
-          return id != null ? [{ type: "intercambiar", tagId: id }] : [];
-        });
+        tag.actions = translate(tag.actions, (id) => bundleIdMap.get(id), (id) => tagIdMap.get(id));
+      }
+      const mapTags = (l: number[]) => l.map((id) => tagIdMap.get(id)).filter((x): x is number => x != null);
+      for (const id of bundleIdMap.values()) {
+        const b = s.bundles.find((x) => x.id === id)!;
+        b.defaultTagIds = mapTags(b.defaultTagIds);
+        if (b.globalTagIds) b.globalTagIds = mapTags(b.globalTagIds);
+        if (b.boardColumns) b.boardColumns = mapTags(b.boardColumns);
       }
       let count = 0;
       for (const n of notes) {
@@ -1081,27 +1308,17 @@ export const api = {
         });
         count++;
       }
-      if (mode === "todo") {
-        for (const tp of list<{ name: string; payload: string }>(parsed.templates)) {
-          if (typeof tp.payload !== "string") continue;
-          s.templates.push({ id: ++s.seq.template, name: str(tp.name, "Plantilla"), createdAt: t, payload: tp.payload });
-        }
-        for (const [key, value] of Object.entries(parsed.settings ?? {})) {
-          if (typeof value === "string") s.settings[key] = value;
-        }
-        s.seeded = true;
-      }
       return { ok: true as const, mode, bundles: bundles.length, notes: count, skipped: notes.length - count };
     });
   },
 
   /** Una nota nueva que se cierra sin escribir nada no se guarda. */
-  discardEmptyNote(args: { id: number }): Promise<{ removed: boolean }> {
+  discardEmptyNote(args: { id: number; bornTags?: number[] }): Promise<{ removed: boolean }> {
     return mutate((s) => {
       const n = s.notes.find((x) => x.id === args.id);
       const empty =
         n && !n.title.trim() && !n.body.trim() && !n.trashed && !n.pinned && n.reminderAt == null &&
-        !n.reminderPersistent && n.tagIds.length === 0 && n.attachments.length === 0;
+        !n.reminderPersistent && n.tagIds.every((id) => args.bornTags?.includes(id)) && n.attachments.length === 0;
       if (!empty) return { removed: false };
       s.notes = s.notes.filter((x) => x.id !== args.id);
       return { removed: true };
@@ -1122,3 +1339,165 @@ export type ApiResponse<T, K extends keyof T> = T[K] extends (
 ) => Promise<infer R>
   ? R
   : never;
+
+// ---------- Fotos y archivos fuera de localStorage ----------
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+interface HasFiles { notes: NoteDto[]; templates: { payload: string }[] }
+/** Cambia direcciones de adjuntos en notas y plantillas. */
+function swapUrls(s: HasFiles, swap: (a: AttachmentDto) => void): void {
+  for (const n of s.notes) for (const a of n.attachments ?? []) swap(a);
+  for (const t of s.templates) {
+    if (!/"attachments"/.test(t.payload)) continue;
+    try {
+      const p = JSON.parse(t.payload) as { notes?: { attachments?: AttachmentDto[] }[] };
+      for (const n of p.notes ?? []) for (const a of n.attachments ?? []) swap(a);
+      t.payload = JSON.stringify(p);
+    } catch {
+      // Una plantilla ilegible se queda como está.
+    }
+  }
+}
+
+/**
+ * Pasa a IndexedDB las fotos que iban dentro del texto (1.5.0 y anteriores).
+ * Primero guarda una copia de todo, comprueba cada foto byte a byte y solo
+ * entonces cambia los datos. Si algo falla, no se toca nada.
+ */
+export async function moveFilesOut(): Promise<{ moved: number; ok: boolean }> {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    return { moved: 0, ok: false };
+  }
+  if (!raw || unsaved || !/data:[\w/+.-]+;base64,/.test(raw)) return { moved: 0, ok: true };
+  try {
+    const store = JSON.parse(raw) as Store;
+    if (!Array.isArray(store?.notes)) return { moved: 0, ok: false };
+    store.templates = list(store.templates);
+    await putCopy({ id: `migracion-${Date.now()}`, at: Date.now(), kind: "migracion", data: raw });
+    const found = new Set<string>();
+    swapUrls(store, (a) => { if (/^data:/.test(a.url)) found.add(a.url); });
+    const moved = new Map<string, { url: string; size: number; mime: string }>();
+    for (const url of found) {
+      const blob = dataUrlToBlob(url);
+      if (!blob) continue;
+      const image = /^image\//.test(blob.type);
+      const ref = await putFile(blob, image ? "imagen.jpg" : "archivo", image ? await toJpeg(blob, 480, 0.75) : null);
+      const back = await getFile(refKey(ref));
+      if (!back || !(await sameBytes(back.blob, blob))) throw new Error("La copia no es igual.");
+      moved.set(url, { url: ref, size: blob.size, mime: blob.type });
+    }
+    swapUrls(store, (a) => {
+      const m = moved.get(a.url);
+      if (m) Object.assign(a, { url: m.url, size: m.size, name: a.name ?? (kindOf(m.mime) === "imagen" ? "imagen.jpg" : "archivo"), kind: kindOf(m.mime) });
+    });
+    // Si alguien escribió mientras tanto, se deja para la próxima vez.
+    if (localStorage.getItem(KEY) !== raw || unsaved) return { moved: 0, ok: true };
+    localStorage.setItem(KEY, JSON.stringify(store));
+    lastChange = null;
+    return { moved: moved.size, ok: true };
+  } catch {
+    setStatus({ noFiles: true });
+    return { moved: 0, ok: false };
+  }
+}
+
+/** Una copia por día de todo el texto; se conservan diez. */
+export async function dailyCopy(): Promise<void> {
+  const raw = localStorage.getItem(KEY);
+  if (!raw || unsaved) return;
+  const id = `dia-${today()}`;
+  if (await getCopy(id)) return;
+  await putCopy({ id, at: Date.now(), kind: "dia", data: raw });
+  const copies = await allCopies();
+  for (const c of copies.filter((x) => x.kind === "dia").slice(10)) await dropCopy(c.id);
+  // Las de antes de un paso delicado se quedan un mes.
+  for (const c of copies) if (c.kind !== "dia" && Date.now() - c.at > 30 * 86_400_000) await dropCopy(c.id);
+  await sweepFiles([localStorage.getItem(KEY) ?? "", ...(await allCopies()).map((c) => c.data)]);
+}
+
+export interface CopyInfo { id: string; at: number; kind: CopyRow["kind"]; bundles: number; notes: number }
+export async function listCopies(): Promise<CopyInfo[]> {
+  return (await allCopies()).flatMap((c) => {
+    try {
+      const s = JSON.parse(c.data) as Store;
+      return [{ id: c.id, at: c.at, kind: c.kind, bundles: s.bundles.length, notes: s.notes.length }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Guarda lo de ahora y después pone la copia elegida. */
+export async function restoreCopy(id: string): Promise<void> {
+  const copy = await getCopy(id);
+  if (!copy) throw new Error("Esa copia ya no está.");
+  const raw = localStorage.getItem(KEY);
+  if (raw) await putCopy({ id: `restaurar-${Date.now()}`, at: Date.now(), kind: "restaurar", data: raw });
+  await mutate((s) => {
+    const old = normalize(JSON.parse(copy.data) as Store);
+    // Los números no retroceden: un id nuevo nunca repite uno ya usado.
+    for (const k of Object.keys(old.seq) as (keyof Store["seq"])[]) old.seq[k] = Math.max(old.seq[k], s.seq[k]);
+    Object.assign(s, old);
+  });
+}
+
+// ---------- Respaldo en un archivo ----------
+
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg", "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "m4a", "application/pdf": "pdf", "text/plain": "txt" };
+
+/** Un JSON si no hay archivos; con ellos, un zip con el JSON y la carpeta archivos/. */
+export async function pack(json: string): Promise<{ blob: Blob; ext: "json" | "zip"; missing: number }> {
+  const files: { name: string; blob: Blob }[] = [];
+  let missing = 0;
+  for (const key of refsIn(json)) {
+    const f = await getFile(key).catch(() => undefined);
+    if (!f) { missing++; continue; }
+    const ext = /\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1] ?? EXT[f.blob.type] ?? "bin";
+    files.push({ name: `archivos/${key}.${ext}`, blob: f.blob });
+  }
+  const text = new Blob([json], { type: "application/json" });
+  if (files.length === 0) return { blob: text, ext: "json", missing };
+  const names = JSON.stringify(Object.fromEntries(await Promise.all([...refsIn(json)].map(async (k) => { const f = await getFile(k).catch(() => undefined); return [k, f ? { name: f.name, type: f.blob.type } : null]; }))));
+  return { blob: await makeZip([{ name: "atlas.json", blob: text }, { name: "archivos.json", blob: new Blob([names]) }, ...files]), ext: "zip", missing };
+}
+
+/** El JSON con sus archivos dentro, para el formato JSON de la rueda. */
+export async function inline(json: string): Promise<string> {
+  let out = json;
+  for (const key of refsIn(json)) {
+    const f = await getFile(key).catch(() => undefined);
+    if (f) out = out.split(`atlas-file:${key}`).join(await blobToDataUrl(f.blob));
+  }
+  return out;
+}
+
+/** Saca el JSON de un respaldo .zip y guarda sus archivos. */
+export async function unpack(zip: Blob): Promise<string> {
+  const entries = await readZip(zip);
+  const main = entries.get("atlas.json");
+  if (!main) throw new Error("Ese zip no es un respaldo de Atlas.");
+  const json = await (await main()).text();
+  const info = JSON.parse((await (await entries.get("archivos.json")?.())?.text()) ?? "{}") as Record<string, { name: string; type: string } | null>;
+  for (const [name, get] of entries) {
+    const key = /^archivos\/([\w-]+)\.\w+$/.exec(name)?.[1];
+    if (!key || (await getFile(key))) continue;
+    const raw = await get();
+    const blob = new Blob([raw], { type: info[key]?.type ?? "application/octet-stream" });
+    await putFile(blob, info[key]?.name ?? "archivo", kindOf(blob.type) === "imagen" ? await toJpeg(blob, 480, 0.75) : null, key);
+  }
+  return json;
+}
+
+/** Antes de reemplazar todo, lo de ahora queda en una copia interna. */
+export async function keepBefore(kind: "importar"): Promise<void> {
+  const raw = localStorage.getItem(KEY);
+  if (raw) await putCopy({ id: `${kind}-${Date.now()}`, at: Date.now(), kind, data: raw }).catch(() => {});
+}
+export { isRef };

@@ -1,5 +1,5 @@
 /* Atlas — service worker. VERSION es el sello de la publicación. */
-const VERSION = "atlas-1.5.0";
+const VERSION = "atlas-1.6.0";
 /* Todo lo que la app necesita para abrir: build.mjs comprueba que exista. */
 const PRECACHE = [
   "./", "./index.html", "./main.js", "./main.css", "./manifest.webmanifest",
@@ -24,9 +24,36 @@ self.addEventListener("activate", (e) => {
       .then(() => self.clients.claim()),
   );
 });
+/* Lo que otra app comparte con Atlas instalada desde el navegador: se deja en
+   una base aparte y la app lo recoge al abrir. */
+const keepShared = async (request) => {
+  const data = await request.formData();
+  const get = (k) => String(data.get(k) || "");
+  const item = {
+    subject: get("title"),
+    text: [get("text"), get("url")].filter((x, i, all) => x && !(i === 1 && all[0].includes(x))).join("\n"),
+    files: data.getAll("files").filter((f) => f instanceof File && f.size > 0),
+  };
+  await new Promise((resolve, reject) => {
+    const r = indexedDB.open("atlas.compartido", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("items", { autoIncrement: true });
+    r.onerror = () => reject(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction("items", "readwrite");
+      tx.objectStore("items").add(item);
+      tx.oncomplete = () => { r.result.close(); resolve(); };
+      tx.onerror = tx.onabort = () => { r.result.close(); reject(tx.error); };
+    };
+  });
+};
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
+  if (e.request.method === "POST" && url.origin === self.location.origin && url.pathname.endsWith("/compartir")) {
+    const home = new URL("./", self.registration.scope).href;
+    e.respondWith(keepShared(e.request).catch(() => {}).then(() => Response.redirect(home, 303)));
+    return;
+  }
+  if (e.request.method !== "GET") return;
   /* Solo la propia app se guarda en caché; las imágenes enlazadas van a la red. */
   if (url.origin !== self.location.origin) return;
   const key = url.origin + url.pathname;

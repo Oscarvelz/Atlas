@@ -1,5 +1,7 @@
+import { inline } from "./api";
+import { blobToDataUrl, getFile, isRef, refKey, toJpeg } from "./files";
 import {
-  splitAttachments, stripMarkdown, toCsv, toDocxBlob, toEpubBlob, toHtmlDocument, toMarkdown, toPdfBlob, toRtf,
+  splitAttachments as split, stripMarkdown, toCsv, toDocxBlob, toEpubBlob, toHtmlDocument, toMarkdown, toPdfBlob, toRtf,
   toText, type Doc,
 } from "./docs";
 import { download, slugify, type Bundle, type Note, type State } from "./lib";
@@ -31,11 +33,29 @@ export interface Convertible {
   json: string;
 }
 
-export function noteSource(note: Note): Convertible {
-  const { pictures, links } = splitAttachments(note.attachments);
+/** Las fotos guardadas aparte vuelven a ir dentro del documento, en JPEG. */
+async function splitAttachments(list: Note["attachments"]): Promise<ReturnType<typeof split>> {
+  const ready: { url: string }[] = [];
+  for (const a of list) {
+    if (a.kind !== "imagen" || !(isRef(a.url) || /^data:image\//.test(a.url))) { ready.push(a); continue; }
+    const blob = isRef(a.url) ? (await getFile(refKey(a.url)).catch(() => undefined))?.blob : await (await fetch(a.url)).blob();
+    const jpeg = blob ? (blob.type === "image/jpeg" ? blob : await toJpeg(blob)) : null;
+    if (jpeg) ready.push({ url: await blobToDataUrl(jpeg) });
+  }
+  return split(ready);
+}
+const others = (list: Note["attachments"]) => list.filter((a) => isRef(a.url) && a.kind !== "imagen").map((a) => a.name ?? "archivo");
+/** Lo que un documento no puede llevar dentro se nombra al final. */
+const withNames = (body: string, list: Note["attachments"]) => {
+  const names = others(list);
+  return names.length > 0 ? `${body}\n\nArchivos de esta nota: ${names.join(", ")}` : body;
+};
+
+export async function noteSource(note: Note): Promise<Convertible> {
+  const { pictures, links } = await splitAttachments(note.attachments);
   return {
     file: slugify(note.title || "nota"),
-    doc: { title: note.title || "Nota", parts: [{ title: note.title, body: note.body, pictures, links }] },
+    doc: { title: note.title || "Nota", parts: [{ title: note.title, body: withNames(note.body, note.attachments), pictures, links }] },
     csv: [["titulo", "cuerpo"], [note.title, stripMarkdown(note.body)]],
     json: JSON.stringify({ titulo: note.title, cuerpo: note.body }, null, 2),
   };
@@ -52,12 +72,14 @@ export function traySource(text: string): Convertible {
   };
 }
 
-export function bundleSource(bundle: Bundle, notes: Note[], state: State, json: string): Convertible {
+export async function bundleSource(bundle: Bundle, notes: Note[], state: State, json: string): Promise<Convertible> {
+  const parts = [];
+  for (const n of notes) parts.push({ title: n.title || "Sin título", body: withNames(n.body, n.attachments), ...(await splitAttachments(n.attachments)) });
   return {
     file: slugify(bundle.name),
     doc: {
       title: bundle.name,
-      parts: notes.map((n) => ({ title: n.title || "Sin título", body: n.body, ...splitAttachments(n.attachments) })),
+      parts,
     },
     csv: [
       ["titulo", "etiquetas", "cuerpo", "creada", "editada"],
@@ -67,7 +89,7 @@ export function bundleSource(bundle: Bundle, notes: Note[], state: State, json: 
         stripMarkdown(n.body), n.createdAt, n.updatedAt,
       ]),
     ],
-    json,
+    json: await inline(json),
   };
 }
 

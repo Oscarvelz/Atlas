@@ -11,14 +11,15 @@ export type Screen =
   | { name: "bandeja" }
   | { name: "avisos" }
   | { name: "ajustes" }
-  | { name: "papelera" };
+  | { name: "papelera" }
+  | { name: "archivos" };
 
 export function toHash(s: Screen): string {
   switch (s.name) {
     case "home": return "#/";
     case "bundle": return `#/bundle/${s.bundleId}`;
     case "note": return `#/bundle/${s.bundleId}/nota/${s.noteId}`;
-    case "papelera": return "#/ajustes/papelera";
+    case "papelera": case "archivos": return `#/ajustes/${s.name}`;
     default: return `#/${s.name}`;
   }
 }
@@ -29,6 +30,7 @@ export function fromHash(hash: string): Screen {
   const bundle = /^#\/bundle\/(\d+)$/.exec(hash);
   if (bundle) return { name: "bundle", bundleId: Number(bundle[1]) };
   if (hash === "#/ajustes/papelera") return { name: "papelera" };
+  if (hash === "#/ajustes/archivos") return { name: "archivos" };
   if (hash === "#/bandeja" || hash === "#/avisos" || hash === "#/ajustes") {
     return { name: hash.slice(2) as "bandeja" | "avisos" | "ajustes" };
   }
@@ -38,7 +40,7 @@ export function fromHash(hash: string): Screen {
 export function parentOf(s: Screen): Screen | null {
   if (s.name === "home") return null;
   if (s.name === "note") return { name: "bundle", bundleId: s.bundleId };
-  if (s.name === "papelera") return { name: "ajustes" };
+  if (s.name === "papelera" || s.name === "archivos") return { name: "ajustes" };
   return { name: "home" };
 }
 
@@ -124,10 +126,44 @@ window.addEventListener("keydown", (e) => {
 });
 
 // Lo llama la cáscara de Android al tocar «atrás».
+interface Native {
+  atRoot?: (msg: string) => void;
+  setChrome?: (hex: string) => void;
+  version?: () => string;
+  caps?: () => string;
+  status?: () => string;
+  setReminders?: (json: string) => void;
+  setWidgets?: (json: string) => void;
+  takeActions?: () => string;
+  ask?: (what: string) => void;
+  setLock?: (on: boolean) => void;
+  pin?: (json: string) => boolean;
+  pinWidget?: () => boolean;
+  share?: (title: string, text: string) => void;
+  takeShared?: () => string;
+  readShared?: (id: string, at: number, size: number) => string;
+  dropShared?: () => void;
+  fileStart?: (name: string, mime: string, use: string) => string;
+  fileChunk?: (id: string, base64: string) => boolean;
+  fileEnd?: (id: string) => boolean;
+  linkInfo?: (id: string, url: string) => void;
+}
 const w = window as unknown as {
   AtlasBack?: () => string;
-  AtlasNative?: { atRoot?: (msg: string) => void; setChrome?: (hex: string) => void };
+  AtlasOpen?: (hash: string) => void;
+  AtlasNative?: Native;
 };
+// Un acceso directo, un widget o un aviso del teléfono abren su pantalla.
+w.AtlasOpen = (hash) => {
+  if (openers.some((f) => f(hash))) return;
+  go(fromHash(hash));
+};
+const openers: ((hash: string) => boolean)[] = [];
+/** Direcciones que hacen algo además de abrir una pantalla («nota nueva en…»). */
+export function onOpen(f: (hash: string) => boolean): () => void {
+  openers.push(f);
+  return () => void openers.splice(openers.indexOf(f), 1);
+}
 w.AtlasBack = () => {
   const top = overlays[overlays.length - 1];
   if (top) {

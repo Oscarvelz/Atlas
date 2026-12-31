@@ -127,7 +127,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   .icon-btn { display: inline-flex; width: 2.75rem; height: 2.75rem; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 12px; color: var(--dim); transition: transform 120ms var(--ease), background 120ms; }
   .icon-btn:hover { background: var(--surface-alt); }
   .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
-  .tool { display: flex; min-height: 3.75rem; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; border-radius: 12px; padding: 0.5rem 0.25rem; font-size: 0.8125rem; line-height: 1.15; font-weight: 700; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+  .tool { display: flex; min-height: 3.75rem; text-align: center; flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; border-radius: 12px; padding: 0.5rem 0.25rem; font-size: 0.8125rem; line-height: 1.15; font-weight: 700; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
   .tool svg { color: var(--accent-text); }
   .tool:hover { background: var(--surface-alt); }
   .tool[aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
@@ -135,6 +135,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   /* ---------- Etiquetas ---------- */
   .chip { display: inline-flex; min-height: 2.5rem; flex-shrink: 0; align-items: center; gap: 0.375rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); padding: 0.25rem 0.875rem; font-size: 0.875rem; font-weight: 700; color: var(--text); }
   .chip:hover { background: var(--surface-alt); }
+  .chip[aria-pressed="mixed"] { border-color: var(--t, var(--accent)); }
   .chip[aria-pressed="true"] { background: var(--t, var(--accent)); color: var(--t-ink, var(--on-accent)); border-color: transparent; }
   .tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 6px; padding: 0.0625rem 0.4375rem; font-size: 0.8125rem; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; background: color-mix(in srgb, var(--t, var(--dim)) 15%, transparent); color: var(--t-soft, var(--dim)); }
   .tag.tag-late { background: var(--danger-soft); color: var(--danger); }
@@ -167,6 +168,41 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   .tinted .tag { color: var(--text); }
   /* Regla aparte: el compilador de estilos se come el segundo color-mix de una misma regla. */
   .tinted :where(*) { --dim: color-mix(in srgb, var(--text) 85%, var(--surface)); }
+
+  /* Color de la primera etiqueta: suave sobre el papel, o vivo como la cubierta. */
+  .tag-tint { background: color-mix(in srgb, var(--tc) 17%, var(--surface)); }
+  .tag-tint { border-color: color-mix(in srgb, var(--tc) 34%, var(--border)); }
+  .tag-tint .tag { background: var(--surface); }
+  .tag-tint :where(*) { --dim: color-mix(in srgb, var(--text) 86%, var(--surface)); }
+  .tag-tint .btn { background: var(--surface); }
+  .vivid { background: var(--c); color: var(--c-ink); border-color: transparent; }
+  .vivid :where(*) { --dim: var(--c-ink); }
+  .vivid .tag { background: var(--surface); color: var(--text); }
+  .vivid .tag.tag-late { color: var(--danger); }
+  .vivid .btn { background: var(--surface); }
+  .vivid .icon-btn { color: inherit; }
+  .vivid .icon-btn:hover { background: color-mix(in srgb, var(--c-ink) 14%, transparent); }
+  .vivid .dot { box-shadow: 0 0 0 1.5px var(--c-ink); }
+  .vivid .check { accent-color: var(--c-ink); }
+
+  /* Se corta en renglones enteros, sin puntos suspensivos. */
+  .preview { display: block; overflow: hidden; font-size: 0.875rem; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+
+  .day { display: flex; min-height: 2.5rem; align-items: center; justify-content: center; border-radius: 10px; font-size: 0.8125rem; font-weight: 700; background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+  .day[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+  /* ---------- Varias notas a la vez ---------- */
+  .pick { display: flex; width: 1.5rem; height: 1.5rem; align-items: center; justify-content: center; border-radius: 999px; border: 2px solid var(--dim); }
+  .pick-on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .select-bar { position: fixed; inset-inline: 0; bottom: 0; z-index: 35; margin-inline: auto; max-width: 34rem; border-radius: 20px 20px 0 0; background: var(--surface); padding: 0.375rem 0.25rem calc(0.375rem + env(safe-area-inset-bottom)); box-shadow: 0 0 0 1px var(--border), var(--shadow-up); animation: sheet-in 220ms var(--ease); }
+  .bar-tool { display: flex; min-height: 3.25rem; flex-direction: column; align-items: center; justify-content: center; gap: 0.1875rem; border-radius: 12px; font-size: 0.75rem; line-height: 1.2; font-weight: 700; color: var(--text); }
+  .bar-tool:hover { background: var(--surface-alt); }
+  .bar-tool:disabled { opacity: 0.38; }
+
+  /* ---------- Visor de fotos: siempre sobre negro ---------- */
+  .viewer { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; background: #0b0a09; color: #f4efe6; outline: none; padding-bottom: env(safe-area-inset-bottom); animation: fade-in 160ms ease-out; }
+  .viewer .icon-btn { color: inherit; }
+  .viewer .icon-btn:hover { background: rgb(255 255 255 / 0.12); }
 
   /* ---------- Ventanas y avisos ---------- */
   .veil { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; background: rgb(24 16 8 / 0.5); animation: fade-in 160ms ease-out; }

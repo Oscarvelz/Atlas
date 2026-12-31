@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
 import {
-  Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, ChevronDown, ChevronRight, Folder, FolderPlus, MoreVertical, Pencil, Pin, Plus,
-  Search, Trash2, X,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowUpDown, Bell, ChevronDown, ChevronRight, Folder, FolderPlus, LayoutTemplate, MoreVertical, Pencil, Pin, Plus,
+  Search, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
 import { api } from "./api";
 import { excerpt } from "./docs";
-import { BUNDLE_COLORS, fold, formatDateTime, isOverdue, plural, type Bundle, type Group, type Note, type State } from "./lib";
+import { BUNDLE_COLORS, countLabel, fold, formatDateTime, isOverdue, noteName, plural, type Bundle, type Group, type Note, type State } from "./lib";
 import { go } from "./nav";
+import { SortList } from "./Sort";
 import {
-  BundleIconView, ColorRow, Confirm, Contours, Field, IconGrid, MenuRow, Sheet, coverStyle, tagStyle, useMut, useSay,
+  BundleIconView, ColorRow, Confirm, Contours, Field, IconGrid, MenuRow, Segmented, Sheet, Toggle, coverStyle, tagStyle, useMut, useSay,
 } from "./ui";
 
 const openNote = (n: Note) => go({ name: "note", bundleId: n.bundleId, noteId: n.id });
@@ -17,7 +18,10 @@ export function Home({ state }: { state: State }) {
   const [query, setQuery] = useState("");
   const [searchTagId, setSearchTagId] = useState<number | null>(null);
   const [limit, setLimit] = useState(60);
-  const [createOpen, setCreateOpen] = useState(false);
+  // En qué grupo nace el bundle nuevo; null, en ninguno.
+  const [createIn, setCreateIn] = useState<{ groupId: number | null } | null>(null);
+  const [sorting, setSorting] = useState(false);
+  const [options, setOptions] = useState(false);
   const [groupForm, setGroupForm] = useState(false);
   const [menuId, setMenuId] = useState<number | null>(null);
   const [editBundle, setEditBundle] = useState<Bundle | null>(null);
@@ -31,6 +35,8 @@ export function Home({ state }: { state: State }) {
   const deleteBundle = useMut(api.deleteBundle);
   const reorderBundles = useMut(api.reorderBundles);
   const deleteGroup = useMut(api.deleteGroup);
+  const updateGroup = useMut(api.updateGroup);
+  const saveSetting = useMut(api.saveSetting);
 
   const q = fold(query.trim());
   const searching = q.length > 0 || searchTagId != null;
@@ -42,13 +48,23 @@ export function Home({ state }: { state: State }) {
       bundles: q && searchTagId == null ? state.bundles.filter((b) => fold(b.name).includes(q)) : [],
       notes: state.notes
         .filter((n) => !n.trashed && (searchTagId == null || n.tagIds.includes(searchTagId)))
-        .filter((n) => !q || fold(n.title).includes(q) || fold(n.body).includes(q) || n.tagIds.some((id) => tagText.get(id)?.includes(q)))
+        .filter((n) => !q || fold(n.title).includes(q) || fold(n.body).includes(q) || n.tagIds.some((id) => tagText.get(id)?.includes(q)) || n.attachments.some((a) => fold(`${a.name ?? ""} ${a.site ?? ""} ${/^https?:/.test(a.url) ? a.url : ""}`).includes(q)))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     };
   }, [searching, q, searchTagId, state]);
 
-  const active = state.bundles.filter((b) => !b.archived);
-  const archived = state.bundles.filter((b) => b.archived);
+  const view = state.settings;
+  const touched = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const n of state.notes) if (!n.trashed && n.updatedAt > (m.get(n.bundleId) ?? "")) m.set(n.bundleId, n.updatedAt);
+    return m;
+  }, [state.notes]);
+  const bySort = (a: Bundle, b: Bundle) =>
+    view.homeSort === "nombre" ? a.name.localeCompare(b.name, "es") : view.homeSort === "reciente" ? (touched.get(b.id) ?? b.createdAt).localeCompare(touched.get(a.id) ?? a.createdAt) : 0;
+  const sorted = state.bundles.slice().sort(bySort);
+  const active = sorted.filter((b) => !b.archived);
+  const archived = sorted.filter((b) => b.archived);
+  const pinned = state.notes.filter((n) => n.pinned && !n.trashed && !n.archived && active.some((b) => b.id === n.bundleId));
   const recent = useMemo(() => {
     const open = new Set(state.bundles.filter((b) => !b.archived).map((b) => b.id));
     return state.notes
@@ -70,6 +86,8 @@ export function Home({ state }: { state: State }) {
 
   const count = (id: number) => state.notes.filter((n) => n.bundleId === id && !n.trashed && !n.archived).length;
   const bundleName = (id: number) => state.bundles.find((b) => b.id === id);
+  const menu = menuId != null ? state.bundles.find((b) => b.id === menuId) : undefined;
+  const inList = view.homeLayout === "lista";
   // Los vecinos con los que un bundle cambia de sitio son los que se ven junto a él.
   const neighbours = (b: Bundle) => (b.archived ? archived : active.filter((x) => x.groupId === b.groupId));
   const move = (b: Bundle, dir: -1 | 1) => {
@@ -78,11 +96,25 @@ export function Home({ state }: { state: State }) {
     [ids[i], ids[i + dir]] = [ids[i + dir]!, ids[i]!];
     reorderBundles.mutate({ ids });
   };
-
-  const menu = menuId != null ? state.bundles.find((b) => b.id === menuId) : undefined;
+  const byHand = (view.homeSort ?? "manual") === "manual";
   const menuIndex = menu ? neighbours(menu).findIndex((b) => b.id === menu.id) : -1;
 
-  const cards = (bundles: Bundle[]) => (
+  const cards = (bundles: Bundle[]) => inList ? (
+    <div className="card list">
+      {bundles.map((b) => (
+        <div key={b.id} className="flex items-center" style={tagStyle(b.color)}>
+          <button type="button" onClick={() => go({ name: "bundle", bundleId: b.id })} aria-label={`Abrir bundle ${b.name}`} className="row min-w-0 flex-1">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--t)", color: "var(--t-ink)" }}><BundleIconView name={b.icon} size={20} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
+              <span className="tiny dim block">{countLabel(b, count(b.id))}</span>
+            </span>
+          </button>
+          <button type="button" aria-label={`Acciones del bundle ${b.name}`} onClick={() => setMenuId(b.id)} className="icon-btn mr-1"><MoreVertical size={19} aria-hidden /></button>
+        </div>
+      ))}
+    </div>
+  ) : (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {bundles.map((b) => (
         <article key={b.id} className="cover flex flex-col" style={coverStyle(b.color)}>
@@ -91,7 +123,7 @@ export function Home({ state }: { state: State }) {
             <BundleIconView name={b.icon} size={26} />
             <span className="mt-auto block pt-5 text-[1.0625rem] font-extrabold leading-tight" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
             {b.description ? <span className="tiny mt-1 block">{b.description}</span> : null}
-            <span className="tiny mt-1 block font-bold">{plural(count(b.id), "nota")}</span>
+            <span className="tiny mt-1 block font-bold">{countLabel(b, count(b.id))}</span>
           </button>
           <button type="button" aria-label={`Acciones del bundle ${b.name}`} onClick={() => setMenuId(b.id)} className="icon-btn absolute right-1 top-1">
             <MoreVertical size={19} aria-hidden />
@@ -101,13 +133,37 @@ export function Home({ state }: { state: State }) {
     </div>
   );
 
+  const noteList = (title: string, notes: Note[]) => (
+    <section className="mt-6">
+      <h2 className="section mb-2.5">{title}</h2>
+      <div className="card list md:grid md:grid-cols-2">
+        {notes.map((note) => {
+          const b = bundleName(note.bundleId);
+          return (
+            <button key={note.id} type="button" onClick={() => openNote(note)} className="row" style={tagStyle(b?.color ?? "#546e7a")}>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--t)", color: "var(--t-ink)" }}>
+                <BundleIconView name={b?.icon ?? "Folder"} size={18} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere" }}>{noteName(note)}</span>
+                <span className="tiny dim block">{b?.name} · {formatDateTime(note.updatedAt)}</span>
+              </span>
+              {isOverdue(note) ? <Bell size={16} aria-label="Aviso vencido" style={{ color: "var(--danger)" }} /> : null}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+
   const loose = active.filter((b) => b.groupId == null || !state.groups.some((g) => g.id === b.groupId));
 
   return (
     <main className="page page-wide">
       <h1 className="flex items-center gap-2.5 pb-3 pt-4">
         <img src="./icon-192.png" alt="" className="h-10 w-10" />
-        <span className="title">Atlas</span>
+        <span className="title flex-1">Atlas</span>
+        <button type="button" aria-label="Opciones de la portada" title="Opciones de la portada" onClick={() => setOptions(true)} className="icon-btn -mr-2"><SlidersHorizontal size={20} aria-hidden /></button>
       </h1>
       <div className="relative">
         <Search size={19} aria-hidden className="dim pointer-events-none absolute left-3.5 top-3.5" />
@@ -146,7 +202,7 @@ export function Home({ state }: { state: State }) {
                 return (
                   <button key={note.id} type="button" onClick={() => openNote(note)} className="row items-start" style={{ display: "block" }}>
                     <span className="flex items-center gap-2 font-bold">
-                      <span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{note.title || "Sin título"}</span>
+                      <span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{noteName(note)}</span>
                       {note.pinned ? <Pin size={14} aria-label="Fijada" style={{ color: "var(--accent-text)" }} /> : null}
                     </span>
                     {note.body ? <span className="small dim block">{excerpt(note.body, 130)}</span> : null}
@@ -169,47 +225,38 @@ export function Home({ state }: { state: State }) {
         </section>
       ) : (
         <>
-          {recent.length > 0 ? (
-            <section className="mt-6">
-              <h2 className="section mb-2.5">Recientes</h2>
-              <div className="card list md:grid md:grid-cols-2">
-                {recent.map((note) => {
-                  const b = bundleName(note.bundleId);
-                  return (
-                    <button key={note.id} type="button" onClick={() => openNote(note)} className="row" style={tagStyle(b?.color ?? "#546e7a")}>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--t)", color: "var(--t-ink)" }}>
-                        <BundleIconView name={b?.icon ?? "Folder"} size={18} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere" }}>{note.title || excerpt(note.body, 60) || "Sin título"}</span>
-                        <span className="tiny dim block">{b?.name} · {formatDateTime(note.updatedAt)}</span>
-                      </span>
-                      {isOverdue(note) ? <Bell size={16} aria-label="Aviso vencido" style={{ color: "var(--danger)" }} /> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
+          {view.homePinned !== "no" && pinned.length > 0 ? noteList("Fijadas", pinned.slice(0, 6)) : null}
+          {view.homeRecent !== "no" && recent.length > 0 ? noteList("Recientes", recent) : null}
 
           <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex">
-            <button type="button" onClick={() => setCreateOpen(true)} className="btn btn-main"><Plus size={19} aria-hidden /> Bundle nuevo</button>
+            <button type="button" onClick={() => setCreateIn({ groupId: null })} className="btn btn-main"><Plus size={19} aria-hidden /> Bundle nuevo</button>
             <button type="button" onClick={() => setGroupForm(true)} className="btn"><FolderPlus size={19} aria-hidden /> Grupo nuevo</button>
           </div>
 
           {orderedGroups.map(({ group, depth }) => {
             const inside = active.filter((b) => b.groupId === group.id);
             const nested = orderedGroups.some((g) => g.group.parentId === group.id);
+            const parent = depth ? orderedGroups.find((g) => g.group.id === group.parentId)?.group : undefined;
+            if (parent?.collapsed) return null;
+            const total = state.bundles.filter((b) => !b.archived && (b.groupId === group.id || state.groups.some((g) => g.parentId === group.id && g.id === b.groupId))).length;
             return (
               <section key={group.id} className={depth ? "mt-4 border-l-2 pl-3" : "mt-7"} style={{ borderColor: "var(--border)" }}>
                 <div className="mb-1.5 flex items-center">
-                  <h2 className={`section flex-1 ${depth ? "dim" : ""}`} style={{ overflowWrap: "anywhere" }}>{group.name}</h2>
+                  <h2 className="min-w-0 flex-1">
+                    <button type="button" aria-expanded={!group.collapsed} aria-label={`${group.collapsed ? "Abrir" : "Cerrar"} el grupo ${group.name}`} onClick={() => updateGroup.mutate({ id: group.id, collapsed: !group.collapsed })} className={`section -ml-1.5 flex min-h-11 w-full items-center gap-2 text-left ${depth ? "dim" : ""}`}>
+                      <ChevronDown size={18} aria-hidden className="dim shrink-0" style={{ transform: group.collapsed ? "rotate(-90deg)" : "none", transition: "transform 160ms" }} />
+                      {group.icon ? <BundleIconView name={group.icon} size={18} /> : null}
+                      <span style={{ overflowWrap: "anywhere" }}>{group.name}</span>
+                      {group.collapsed ? <span className="tiny dim font-bold">{plural(total, "bundle")}</span> : null}
+                    </button>
+                  </h2>
+                  <button type="button" aria-label={`Bundle nuevo en ${group.name}`} title={`Bundle nuevo en ${group.name}`} onClick={() => setCreateIn({ groupId: group.id })} className="icon-btn"><Plus size={19} aria-hidden /></button>
                   <button type="button" aria-label={`Acciones del grupo ${group.name}`} onClick={() => setGroupMenu(group)} className="icon-btn -mr-2">
                     <MoreVertical size={19} aria-hidden />
                   </button>
                 </div>
-                {inside.length > 0 ? cards(inside) : nested ? null : (
-                  <p className="empty small dim">Este grupo no tiene bundles a la vista. Elige «{group.name}» al crear o editar uno.</p>
+                {group.collapsed ? null : inside.length > 0 ? cards(inside) : nested ? null : (
+                  <p className="empty small dim">Este grupo no tiene bundles a la vista. Toca + para crear uno aquí.</p>
                 )}
               </section>
             );
@@ -244,11 +291,31 @@ export function Home({ state }: { state: State }) {
         </>
       )}
 
-      {createOpen ? (
-        <BundleFormSheet title="Bundle nuevo" state={state} onClose={() => setCreateOpen(false)} onDone={(id) => { setCreateOpen(false); go({ name: "bundle", bundleId: id }); }} />
+      {createIn ? (
+        <BundleFormSheet title="Bundle nuevo" state={state} groupId={createIn.groupId} onClose={() => setCreateIn(null)} onDone={(id) => { setCreateIn(null); go({ name: "bundle", bundleId: id }); }} />
       ) : null}
       {editBundle ? (
         <BundleFormSheet title={`Editar ${editBundle.name}`} state={state} bundle={editBundle} onClose={() => setEditBundle(null)} onDone={() => { setEditBundle(null); say("Cambios guardados."); }} />
+      ) : null}
+      {sorting ? <OrderSheet state={state} onClose={() => setSorting(false)} onSave={(ids) => reorderBundles.mutate({ ids })} /> : null}
+      {options ? (
+        <Sheet title="Opciones de la portada" icon={<SlidersHorizontal size={20} aria-hidden />} onClose={() => setOptions(false)}>
+          <div className="space-y-4">
+            <div>
+              <span className="label">Bundles en</span>
+              <Segmented label="Cómo se ven los bundles" value={view.homeLayout ?? "cuadricula"} onChange={(value) => saveSetting.mutate({ key: "homeLayout", value })} options={[{ value: "cuadricula", label: "Cuadrícula" }, { value: "lista", label: "Lista" }]} />
+            </div>
+            <div>
+              <span className="label">Orden de los bundles</span>
+              <Segmented label="Orden de los bundles" value={view.homeSort ?? "manual"} onChange={(value) => saveSetting.mutate({ key: "homeSort", value })} options={[{ value: "manual", label: "Manual" }, { value: "nombre", label: "A a la Z" }, { value: "reciente", label: "Recientes" }]} />
+            </div>
+            <div>
+              <Toggle label="Notas fijadas arriba" checked={view.homePinned !== "no"} onChange={(v) => saveSetting.mutate({ key: "homePinned", value: v ? "si" : "no" })} />
+              <Toggle label="Notas recientes arriba" checked={view.homeRecent !== "no"} onChange={(v) => saveSetting.mutate({ key: "homeRecent", value: v ? "si" : "no" })} />
+            </div>
+            <button type="button" className="btn w-full" disabled={state.bundles.length < 2} onClick={() => { setOptions(false); setSorting(true); }}><ArrowUpDown size={18} aria-hidden /> Ordenar bundles y grupos</button>
+          </div>
+        </Sheet>
       ) : null}
       {groupForm ? <GroupFormSheet onClose={() => setGroupForm(false)} /> : null}
       {groupMenu ? (
@@ -258,8 +325,13 @@ export function Home({ state }: { state: State }) {
       {menu ? (
         <Sheet title={menu.name} icon={<BundleIconView name={menu.icon} />} onClose={() => setMenuId(null)}>
           <MenuRow icon={<Pencil size={19} aria-hidden />} label="Editar nombre, icono y color" onClick={() => { setEditBundle(menu); setMenuId(null); }} />
-          <MenuRow icon={<ArrowUp size={19} aria-hidden />} label="Subir en el orden" disabled={menuIndex <= 0} onClick={() => move(menu, -1)} />
-          <MenuRow icon={<ArrowDown size={19} aria-hidden />} label="Bajar en el orden" disabled={menuIndex >= neighbours(menu).length - 1} onClick={() => move(menu, 1)} />
+          {byHand ? (
+            <>
+              <MenuRow icon={<ArrowUp size={19} aria-hidden />} label="Subir en el orden" disabled={menuIndex <= 0} onClick={() => move(menu, -1)} />
+              <MenuRow icon={<ArrowDown size={19} aria-hidden />} label="Bajar en el orden" disabled={menuIndex >= neighbours(menu).length - 1} onClick={() => move(menu, 1)} />
+            </>
+          ) : null}
+          <MenuRow icon={<ArrowUpDown size={19} aria-hidden />} label="Ordenar todos" onClick={() => { setMenuId(null); setSorting(true); }} />
           <MenuRow
             icon={menu.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />}
             label={menu.archived ? "Desarchivar" : "Archivar"}
@@ -341,7 +413,10 @@ function GroupMenuSheet({ state, group, canNest, onClose, onDelete }: {
   const unarchiveGroup = useMut(api.unarchiveGroup);
   const say = useSay();
   const [name, setName] = useState(group.name);
+  const [icon, setIcon] = useState(group.icon ?? "");
   const [sub, setSub] = useState("");
+  const parents = state.groups.filter((g) => g.id !== group.id && g.parentId == null);
+  const hasChildren = state.groups.some((g) => g.parentId === group.id);
   const [error, setError] = useState("");
   const [subError, setSubError] = useState("");
   const ids = new Set([group.id, ...state.groups.filter((g) => g.parentId === group.id).map((g) => g.id)]);
@@ -385,6 +460,19 @@ function GroupMenuSheet({ state, group, canNest, onClose, onDelete }: {
           </Field>
         </form>
       ) : null}
+      {!hasChildren && parents.length > 0 ? (
+        <div className="mt-4">
+          <Field label="Va dentro de">
+            {(id) => (
+              <select id={id} value={state.groups.find((g) => g.id === group.id)?.parentId ?? ""} onChange={(e) => updateGroup.mutate({ id: group.id, parentId: e.target.value === "" ? null : Number(e.target.value) }, { onSuccess: () => say("Grupo cambiado de sitio.", { undo: true }) })} className="field">
+                <option value="">Ningún grupo</option>
+                {parents.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            )}
+          </Field>
+        </div>
+      ) : null}
+      <div className="mt-4"><IconGrid value={icon} onChange={(name) => { const next = name === icon ? "" : name; setIcon(next); updateGroup.mutate({ id: group.id, icon: next }); }} color="#546e7a" /></div>
       <div className="mt-4">
         <MenuRow icon={<Archive size={19} aria-hidden />} label={`Archivar todo el grupo (${plural(open, "bundle")})`} disabled={open === 0} onClick={() => { archiveGroup.mutate({ id: group.id }, { onSuccess: () => say(`${plural(open, "bundle archivado", "bundles archivados")}.`, { undo: true }) }); onClose(); }} />
         {closed > 0 ? (
@@ -396,8 +484,34 @@ function GroupMenuSheet({ state, group, canNest, onClose, onDelete }: {
   );
 }
 
-function BundleFormSheet({ title, state, bundle, onClose, onDone }: {
-  title: string; state: State; bundle?: Bundle; onClose: () => void; onDone: (id: number) => void;
+/** Orden a mano de los grupos y de los bundles dentro de cada uno. */
+function OrderSheet({ state, onClose, onSave }: { state: State; onClose: () => void; onSave: (ids: number[]) => void }) {
+  const reorderGroups = useMut(api.reorderGroups);
+  const saveSetting = useMut(api.saveSetting);
+  const sort = state.settings.homeSort ?? "manual";
+  const item = (b: Bundle) => ({ id: b.id, name: b.name, lead: <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--t)", color: "var(--t-ink)" }}><BundleIconView name={b.icon} size={16} /></span>, style: tagStyle(b.color) });
+  const active = state.bundles.filter((b) => !b.archived);
+  const tops = state.groups.filter((g) => g.parentId == null);
+  const lists = [...state.groups.map((g) => ({ name: g.name, items: active.filter((b) => b.groupId === g.id) })), { name: state.groups.length > 0 ? "Sin grupo" : "Bundles", items: active.filter((b) => !state.groups.some((g) => g.id === b.groupId)) }];
+  return (
+    <Sheet title="Ordenar bundles y grupos" icon={<ArrowUpDown size={20} aria-hidden />} onClose={onClose}>
+      <div className="space-y-5">
+        {sort !== "manual" ? (
+          <div className="card p-3.5">
+            <p className="small">La portada está ordenada {sort === "nombre" ? "por nombre" : "por lo más reciente"}. Tu orden a mano no se ve hasta que lo elijas.</p>
+            <button type="button" className="btn btn-sm mt-2" onClick={() => saveSetting.mutate({ key: "homeSort", value: "manual" })}>Usar mi orden</button>
+          </div>
+        ) : null}
+        {tops.length > 1 ? <div><h3 className="label">Grupos</h3><SortList what="grupo" items={tops.map((g) => ({ id: g.id, name: g.name }))} onChange={(ids) => reorderGroups.mutate({ ids })} /></div> : null}
+        {lists.filter((l) => l.items.length > 0).map((l) => <div key={l.name}><h3 className="label">{l.name}</h3><SortList what="bundle" items={l.items.map(item)} onChange={onSave} /></div>)}
+        <button type="button" onClick={onClose} className="btn btn-main w-full">Listo</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function BundleFormSheet({ title, state, bundle, groupId: startGroup = null, onClose, onDone }: {
+  title: string; state: State; bundle?: Bundle; groupId?: number | null; onClose: () => void; onDone: (id: number) => void;
 }) {
   const createBundle = useMut(api.createBundle);
   const updateBundle = useMut(api.updateBundle);
@@ -405,7 +519,9 @@ function BundleFormSheet({ title, state, bundle, onClose, onDone }: {
   const [icon, setIcon] = useState(bundle?.icon ?? "NotebookPen");
   const [color, setColor] = useState(bundle?.color ?? BUNDLE_COLORS[0]!);
   const [description, setDescription] = useState(bundle?.description ?? "");
-  const [groupId, setGroupId] = useState<number | null>(bundle?.groupId ?? null);
+  const [groupId, setGroupId] = useState<number | null>(bundle?.groupId ?? startGroup);
+  const fromTemplate = useMut(api.createBundleFromTemplate);
+  const [template, setTemplate] = useState("");
   const [error, setError] = useState("");
   return (
     <Sheet title={title} icon={<BundleIconView name={icon} />} onClose={onClose}>
@@ -414,6 +530,9 @@ function BundleFormSheet({ title, state, bundle, onClose, onDone }: {
         onSubmit={(e) => {
           e.preventDefault();
           if (!name.trim()) return setError("Escribe un nombre para el bundle.");
+          if (template) {
+            return fromTemplate.mutate({ templateId: Number(template), name: name.trim() }, { onSuccess: (r) => { if (groupId != null) updateBundle.mutate({ id: r.id, groupId }); onDone(r.id); } });
+          }
           const data = { name: name.trim(), icon, color, description: description.trim(), groupId };
           if (bundle) updateBundle.mutate({ id: bundle.id, ...data }, { onSuccess: () => onDone(bundle.id) });
           else createBundle.mutate(data, { onSuccess: (r) => onDone(r.id) });
@@ -422,11 +541,25 @@ function BundleFormSheet({ title, state, bundle, onClose, onDone }: {
         <Field label="Nombre" error={error}>
           {(id) => <input id={id} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Por ejemplo, Recetas" className="field" />}
         </Field>
-        <Field label="Descripción (opcional)">
-          {(id) => <input id={id} value={description} onChange={(e) => setDescription(e.target.value)} className="field" />}
-        </Field>
-        <IconGrid value={icon} onChange={setIcon} color={color} />
-        <ColorRow label="Color" value={color} onChange={setColor} colors={BUNDLE_COLORS} />
+        {!bundle && state.templates.length > 0 ? (
+          <Field label="Empezar desde">
+            {(id) => (
+              <select id={id} value={template} onChange={(e) => { setTemplate(e.target.value); const t = state.templates.find((x) => String(x.id) === e.target.value); if (t && !name.trim()) setName(t.name); }} className="field">
+                <option value="">Un bundle vacío</option>
+                {state.templates.map((t) => <option key={t.id} value={t.id}>Plantilla: {t.name}</option>)}
+              </select>
+            )}
+          </Field>
+        ) : null}
+        {template ? <p className="small dim flex gap-2"><LayoutTemplate size={18} aria-hidden className="shrink-0" /> El icono, el color, las etiquetas y las notas salen de la plantilla.</p> : (
+          <>
+            <Field label="Descripción (opcional)">
+              {(id) => <input id={id} value={description} onChange={(e) => setDescription(e.target.value)} className="field" />}
+            </Field>
+            <IconGrid value={icon} onChange={setIcon} color={color} />
+            <ColorRow label="Color" value={color} onChange={setColor} colors={BUNDLE_COLORS} />
+          </>
+        )}
         <GroupSelect state={state} value={groupId} onChange={setGroupId} />
         <button type="submit" className="btn btn-main w-full">{bundle ? "Guardar cambios" : "Crear bundle"}</button>
       </form>

@@ -269,7 +269,7 @@ function Shell({ state }: { state: State }) {
     const open = screen.name === "note";
     const full = open && alone && panes > 0;
     const list = !open || (panes > 0 && !full);
-    const side = panes === 2 && !full;
+    const side = !full && panes >= (open && bundle.board ? 3 : 2);
     layout = `${side ? "lado-" : ""}${open && list ? (bundle.board ? "tablero-nota" : "lista-nota") : "uno"}`;
     if (side) parts.push(<aside key="lado" className="side" aria-label="Bundles"><Side state={state} openId={bundle.id} /></aside>);
     if (list) parts.push(pane(`b${bundle.id}`, "lista", <BundleView state={state} bundle={bundle} openId={note?.id ?? null} />));

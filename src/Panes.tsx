@@ -10,13 +10,13 @@ import { BundleIconView, tagStyle, useMut, useSay } from "./ui";
 // la vez. Cuántos paneles caben depende del ancho de la ventana, no del aparato:
 // una ventana estrecha de la tableta se comporta como un teléfono.
 
-/** 0, una sola columna; 1, notas y nota; 2, también los bundles. */
-export type Panes = 0 | 1 | 2;
+/** 0, una sola columna; 1, notas y nota; 2, también los bundles; 3, además con el tablero. */
+export type Panes = 0 | 1 | 2 | 3;
 const measure = (): Panes => {
   const w = window.innerWidth;
   // Un teléfono acostado es ancho pero muy bajo: sigue siendo un teléfono.
   if (w < 840 || Math.min(window.screen.width, window.screen.height) < 600) return 0;
-  return w >= 1400 ? 2 : 1;
+  return w >= 1700 ? 3 : w >= 1400 ? 2 : 1;
 };
 let now = measure();
 export const panes = () => now;
@@ -159,7 +159,7 @@ export function searchAll(): void {
 
 // ---------- Separador ----------
 
-export const LIST_MIN = 300, LIST_MAX = 640;
+export const LIST_MIN = 300, LIST_MAX = 620;
 /** Reparte el ancho entre las notas y la nota abierta: arrastrando o con las flechas. */
 export function Divider({ width, onChange, onDone }: { width: number; onChange: (w: number) => void; onDone: (w: number) => void }) {
   const from = useRef<{ x: number; w: number } | null>(null);

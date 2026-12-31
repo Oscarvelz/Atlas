@@ -1,488 +1,320 @@
-import { useRef, useState } from "react";
-import {
-AlarmClock, ArrowLeft, Bell, Download, LayoutTemplate, RotateCcw, Trash2,
-Upload,
-} from "lucide-react";
-import { api } from "./api";
-import { isOverdue, reminderLabel, type State } from "./lib";
-import { Confirm, Sheet, ghostBtn, inputStyle, primaryBtn, useMut } from "./ui";
+import { useMemo, useRef, useState } from "react";
+import { AlarmClock, Check, ChevronDown, ChevronRight, ChevronUp, Download, LayoutTemplate, RotateCcw, Trash2, Upload } from "lucide-react";
+import { api, storage } from "./api";
+import { download, formatDateTime, isOverdue, plural, reminderLabel, type Note, type State } from "./lib";
+import { go, up } from "./nav";
+import { BackButton, BundleIconView, Confirm, Segmented, Sheet, tagStyle, useMut, useSay } from "./ui";
 import { TagManager } from "./Tags";
 
-// ---------- Reminders ----------
+const REPEAT: Record<string, string> = { diaria: "cada día", semanal: "cada semana", mensual: "cada mes", anual: "cada año" };
 
-export function RemindersPage({
-  state,
-  onOpenNote,
-}: {
-  state: State;
-  onOpenNote: (bundleId: number, noteId: number) => void;
-}) {
-  const withReminder = state.notes
-    .filter((n) => n.reminderAt != null && !n.trashed)
-    .slice()
-    .sort((a, b) => (a.reminderAt ?? 0) - (b.reminderAt ?? 0));
-  const overdue = withReminder.filter((n) => isOverdue(n));
-  const upcoming = withReminder.filter((n) => !isOverdue(n));
-  const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));
+// ---------- Avisos ----------
 
-  const row = (note: State["notes"][number]) => {
-    const bundle = state.bundles.find((b) => b.id === note.bundleId);
+export function RemindersPage({ state }: { state: State }) {
+  const updateNote = useMut(api.updateNote);
+  const say = useSay();
+  const [showDone, setShowDone] = useState(false);
+  const all = state.notes.filter((n) => !n.trashed && (n.reminderAt != null || n.reminderPersistent)).sort((a, b) => (a.reminderAt ?? 0) - (b.reminderAt ?? 0));
+  const open = all.filter((n) => !n.completed);
+  const late = open.filter((n) => isOverdue(n));
+  const fixed = open.filter((n) => n.reminderPersistent && !isOverdue(n));
+  const next = open.filter((n) => !n.reminderPersistent && !isOverdue(n));
+  const done = all.filter((n) => n.completed).reverse();
+
+  const finish = (n: Note) =>
+    updateNote.mutate({ id: n.id, completed: true }, {
+      onSuccess: (r) => say(r.next ? `Hecha. Vuelve el ${formatDateTime(new Date(r.next).toISOString())}.` : "Hecha.", { undo: true }),
+    });
+
+  const row = (n: Note) => {
+    const bundle = state.bundles.find((b) => b.id === n.bundleId);
+    const isLate = isOverdue(n);
+    const details = [bundle?.name, REPEAT[n.reminderRepeat]].filter(Boolean).join(" · ");
     return (
-      <div
-        key={note.id}
-        className="flex w-full items-center gap-3 rounded-2xl p-3"
-        style={{
-          background: "var(--surface)",
-          border: isOverdue(note) ? "2px solid var(--danger)" : "1px solid var(--border)",
-        }}
-      >
-        <button type="button" onClick={() => onOpenNote(note.bundleId, note.id)} className="min-w-0 flex-1 text-left">
-          <span className="flex items-center gap-2 text-xs font-bold" style={{ color: bundle?.color ?? "var(--dim)" }}>
-            {bundle?.name ?? ""}
-            {note.reminderPersistent ? " · permanente" : ""}
-            {note.reminderRepeat !== "ninguna" ? ` · se repite: ${note.reminderRepeat}` : ""}
-          </span>
-          <span className="mt-0.5 block font-bold" style={{ textDecoration: note.completed ? "line-through" : "none" }}>
-            {note.title || "Sin título"}
-          </span>
-          <span className="flex items-center gap-1 text-sm font-bold" style={{ color: isOverdue(note) ? "var(--danger)" : "var(--dim)" }}>
-            <AlarmClock size={14} aria-hidden />
-            {reminderLabel(note)}
-            {isOverdue(note) ? " · vencido" : ""}
+      <div key={n.id} className="flex items-center gap-1 pr-2.5" style={tagStyle(bundle?.color ?? "#546e7a")}>
+        <button type="button" onClick={() => go({ name: "note", bundleId: n.bundleId, noteId: n.id })} className="row min-w-0 flex-1">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--t)", color: "var(--t-ink)" }}><BundleIconView name={bundle?.icon ?? "Folder"} size={18} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: n.completed ? "line-through" : "none" }}>{n.title || "Sin título"}</span>
+            {n.reminderAt != null ? <span className="small flex items-center gap-1 font-bold" style={{ color: isLate ? "var(--danger)" : "var(--text)" }}><AlarmClock size={14} aria-hidden /> {reminderLabel(n)}</span> : null}
+            <span className="tiny dim block">{details}</span>
           </span>
         </button>
-        {!note.completed ? (
-          <button
-            type="button"
-            onClick={() => updateNote.mutate({ id: note.id, completed: true })}
-            className="shrink-0 rounded-full px-3 py-2 text-xs font-bold"
-            style={ghostBtn}
-          >
-            Marcar hecha
-          </button>
+        {n.completed ? (
+          <button type="button" onClick={() => updateNote.mutate({ id: n.id, completed: false })} className="btn btn-sm">Reabrir</button>
         ) : (
-          <span className="shrink-0 text-xs font-bold" style={{ color: "var(--sage)" }}>
-            Hecha
-          </span>
+          <button type="button" aria-label={`Marcar hecha ${n.title}`} onClick={() => finish(n)} className="btn btn-sm"><Check size={17} aria-hidden /> Hecha</button>
         )}
       </div>
     );
   };
+  const section = (title: string, notes: Note[], danger = false) =>
+    notes.length > 0 ? (
+      <section className="mt-6">
+        <h2 className="section mb-2.5" style={danger ? { color: "var(--danger)" } : undefined}>{title} ({notes.length})</h2>
+        <div className="card list">{notes.map(row)}</div>
+      </section>
+    ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
-      <header
-        className="mt-3 rounded-2xl p-3"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-      >
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold">
-          <Bell size={24} aria-hidden style={{ color: "var(--accent)" }} /> Avisos
-        </h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
-          Los recordatorios se ven aquí dentro de la app al abrirla; esta versión web no puede sonar alarmas del
-          sistema con la app cerrada.
-        </p>
-      </header>
-      {overdue.length > 0 ? (
+    <main className="page">
+      <h1 className="title pt-4">Avisos</h1>
+      <p className="small dim mt-1">Atlas te avisa mientras está abierta. Cerrada no suena: para una hora crítica, pon también la alarma del teléfono.</p>
+      {section("Vencidos", late, true)}
+      {section("Permanentes", fixed)}
+      {next.length > 0 || open.length > 0 ? null : (
+        <div className="empty mt-6">
+          <p className="section">No tienes avisos pendientes.</p>
+          <p className="small dim mt-1.5">Pon uno dentro de cualquier nota, en «Recordatorio».</p>
+        </div>
+      )}
+      {section("Próximos", next)}
+      {done.length > 0 ? (
         <section className="mt-5">
-          <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--danger)" }}>
-            VENCIDOS ({overdue.length})
-          </h2>
-          <div className="space-y-2">{overdue.map(row)}</div>
+          <button type="button" aria-expanded={showDone} onClick={() => setShowDone(!showDone)} className="btn btn-plain -ml-3">
+            {showDone ? <ChevronDown size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />} Hechos ({done.length})
+          </button>
+          {showDone ? <div className="card list mt-1.5">{done.map(row)}</div> : null}
         </section>
       ) : null}
-      <section className="mt-5">
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          PRÓXIMOS ({upcoming.length})
-        </h2>
-        {upcoming.length > 0 ? (
-          <div className="space-y-2">{upcoming.map(row)}</div>
-        ) : (
-          <p className="rounded-2xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
-            No hay recordatorios próximos. Pon uno desde cualquier nota, en su sección «Recordatorio».
-          </p>
-        )}
-      </section>
-    </div>
+    </main>
   );
 }
 
-// ---------- Trash ----------
+// ---------- Papelera ----------
 
-export function TrashPage({ state, onBack }: { state: State; onBack: () => void }) {
-  const trashed = state.notes
-    .filter((n) => n.trashed)
-    .slice()
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));
-  const deleteForever = useMut((args: { id: number }) => api.deleteNoteForever(args));
-  const emptyTrash = useMut((args: Record<string, never>) => api.emptyTrash(args));
+export function TrashPage({ state }: { state: State }) {
+  const when = (n: Note) => n.trashedAt ?? n.updatedAt;
+  const trashed = state.notes.filter((n) => n.trashed).sort((a, b) => when(b).localeCompare(when(a)));
+  const updateNote = useMut(api.updateNote);
+  const deleteForever = useMut(api.deleteNoteForever);
+  const emptyTrash = useMut(api.emptyTrash);
+  const say = useSay();
   const [confirmEmpty, setConfirmEmpty] = useState(false);
-  const [confirmOne, setConfirmOne] = useState<number | null>(null);
+  const [confirmOne, setConfirmOne] = useState<Note | null>(null);
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
-      <button type="button" onClick={onBack} className="mt-3 flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
-        <ArrowLeft size={20} aria-hidden /> Ajustes
-      </button>
-      <header
-        className="mt-2 rounded-2xl p-4"
-        style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-      >
-        <h1 className="flex items-center gap-2 text-2xl font-extrabold">
-          <Trash2 size={24} aria-hidden style={{ color: "var(--accent)" }} /> Papelera
-        </h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
-          Las notas de tus bundles llegan aquí al borrarlas. Restaurarlas las devuelve a su bundle; borrarlas aquí es
-          para siempre.
-        </p>
-      </header>
+    <main className="page">
+      <div className="flex items-center gap-1 pt-2">
+        <BackButton label="Volver a Ajustes" onClick={up} />
+        <h1 className="title flex-1">Papelera</h1>
+        {trashed.length > 0 ? <button type="button" onClick={() => setConfirmEmpty(true)} className="btn btn-sm btn-danger">Vaciar</button> : null}
+      </div>
       {trashed.length > 0 ? (
         <>
-          <button type="button" onClick={() => setConfirmEmpty(true)} className="mt-4 rounded-full px-4 py-2 font-bold text-white" style={{ background: "var(--danger)" }}>
-            Vaciar la papelera
-          </button>
-          <div className="mt-4 space-y-2">
-            {trashed.map((note) => {
-              const bundle = state.bundles.find((b) => b.id === note.bundleId);
+          <p className="small dim mt-1">Se quedan aquí hasta que las borres. Restaurar devuelve cada nota a su bundle.</p>
+          <div className="card list mt-3.5">
+            {trashed.map((n) => {
+              const bundle = state.bundles.find((b) => b.id === n.bundleId);
               return (
-                <div key={note.id} className="flex items-center gap-2 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold">{note.title || "Sin título"}</p>
-                    <p className="text-xs" style={{ color: "var(--dim)" }}>
-                      De {bundle?.name ?? "un bundle borrado"}
-                    </p>
+                <div key={n.id} className="p-3.5">
+                  <p className="font-bold leading-snug" style={{ overflowWrap: "anywhere" }}>{n.title || "Sin título"}</p>
+                  <p className="tiny dim">{bundle?.name}{n.trashedAt ? ` · borrada el ${formatDateTime(n.trashedAt)}` : ""}</p>
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        updateNote.mutate({ id: n.id, trashed: false }, {
+                          onSuccess: () => say(`De vuelta en «${bundle?.name}»${n.archived ? ", archivada" : ""}.`, { action: { label: "Ver", run: () => go({ name: "note", bundleId: n.bundleId, noteId: n.id }) } }),
+                        })
+                      }
+                    >
+                      <RotateCcw size={16} aria-hidden /> Restaurar
+                    </button>
+                    <button type="button" onClick={() => setConfirmOne(n)} className="btn btn-sm btn-danger">Borrar</button>
                   </div>
-                  <button type="button" onClick={() => updateNote.mutate({ id: note.id, trashed: false })} className="flex items-center gap-1 rounded-full px-3 py-2 text-xs font-bold" style={ghostBtn}>
-                    <RotateCcw size={13} aria-hidden /> Restaurar
-                  </button>
-                  <button type="button" onClick={() => setConfirmOne(note.id)} className="rounded-full px-3 py-2 text-xs font-bold" style={{ color: "var(--danger)" }}>
-                    Borrar
-                  </button>
                 </div>
               );
             })}
           </div>
         </>
       ) : (
-        <p className="mt-6 rounded-2xl p-6 text-center text-sm" style={{ background: "var(--surface)", border: "1px dashed var(--border)", color: "var(--dim)" }}>
-          La papelera está vacía.
-        </p>
+        <p className="empty dim mt-6">La papelera está vacía.</p>
       )}
       {confirmEmpty ? (
-        <Confirm
-          title="Vaciar la papelera"
-          message={`Se borrarán para siempre ${trashed.length} nota${trashed.length === 1 ? "" : "s"}. No se puede deshacer.`}
-          confirmLabel="Vaciar"
-          icon={<Trash2 size={20} aria-hidden />}
-          onCancel={() => setConfirmEmpty(false)}
-          onConfirm={() => {
-            emptyTrash.mutate({});
-            setConfirmEmpty(false);
-          }}
-        />
+        <Confirm title="Vaciar la papelera" message={`${plural(trashed.length, "nota")} se borran para siempre.`} confirmLabel="Vaciar" onCancel={() => setConfirmEmpty(false)} onConfirm={() => { emptyTrash.mutate({}, { onSuccess: () => say("Papelera vacía.", { undo: true }) }); setConfirmEmpty(false); }} />
       ) : null}
-      {confirmOne != null ? (
-        <Confirm
-          title="Borrar para siempre"
-          message="Esta nota se borrará de forma permanente."
-          confirmLabel="Borrar"
-          icon={<Trash2 size={20} aria-hidden />}
-          onCancel={() => setConfirmOne(null)}
-          onConfirm={() => {
-            deleteForever.mutate({ id: confirmOne });
-            setConfirmOne(null);
-          }}
-        />
+      {confirmOne ? (
+        <Confirm title="Borrar para siempre" message={`«${confirmOne.title || "Sin título"}» no se podrá recuperar.`} confirmLabel="Borrar" onCancel={() => setConfirmOne(null)} onConfirm={() => { deleteForever.mutate({ id: confirmOne.id }, { onSuccess: () => say("Nota borrada.", { undo: true }) }); setConfirmOne(null); }} />
       ) : null}
-    </div>
+    </main>
   );
 }
 
-// ---------- Settings ----------
+// ---------- Ajustes ----------
 
-export function SettingsPage({
-  state,
-  onOpenTrash,
-}: {
-  state: State;
-  onOpenTrash: () => void;
-}) {
-  const saveSetting = useMut((args: Parameters<typeof api.saveSetting>[0]) => api.saveSetting(args));
-  const deleteTemplate = useMut((args: { id: number }) => api.deleteTemplate(args));
-  const fromTemplate = useMut((args: Parameters<typeof api.createBundleFromTemplate>[0]) => api.createBundleFromTemplate(args));
-  const exportAll = useMut((args: Record<string, never>) => api.exportAll(args));
-  const importData = useMut((args: { data: string }) => api.importData(args));
+export async function exportEverything(say: (t: string) => void): Promise<void> {
+  const { data } = await api.exportAll({});
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  download(`atlas-respaldo-${day}.json`, data, "application/json");
+  say("Respaldo descargado.");
+}
+
+export function SettingsPage({ state }: { state: State }) {
+  const saveSetting = useMut(api.saveSetting);
+  const deleteTemplate = useMut(api.deleteTemplate);
+  const fromTemplate = useMut(api.createBundleFromTemplate);
+  const importData = useMut(api.importData);
+  const say = useSay();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [pendingImport, setPendingImport] = useState<string | null>(null);
-  const [importNotice, setImportNotice] = useState("");
-  const [guideOpen, setGuideOpen] = useState(false);
-
-  const settings = state.settings;
-  const theme = settings.theme ?? "sistema";
-  const font = settings.font ?? "redonda";
-  const textSize = Number(settings.textSize ?? "16");
-  const lineHeight = settings.lineHeight ?? "1.6";
-  const trashedCount = state.notes.filter((n) => n.trashed).length;
-
+  const [pending, setPending] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [guide, setGuide] = useState(false);
+  const [confirmTpl, setConfirmTpl] = useState<{ id: number; name: string } | null>(null);
+  const s = state.settings;
+  const trashed = state.notes.filter((n) => n.trashed).length;
+  const usage = useMemo(() => storage.usage(), [state]);
+  const percent = Math.min(100, Math.round((usage.used / usage.limit) * 100));
   const set = (key: string, value: string) => saveSetting.mutate({ key, value });
 
+  const runImport = (data: string) =>
+    importData.mutate({ data }, {
+      onSuccess: (r) => {
+        const extra = r.skipped > 0 ? ` ${plural(r.skipped, "nota")} venía${r.skipped === 1 ? "" : "n"} sin bundle y no entr${r.skipped === 1 ? "ó" : "aron"}.` : "";
+        say(`Importado: ${plural(r.bundles, "bundle")} y ${plural(r.notes, "nota")}.${extra}`, { undo: true });
+      },
+    });
   const handleFile = async (file: File) => {
+    setNotice("");
     const text = await file.text();
     try {
-      const parsed = JSON.parse(text) as { app?: string; kind?: string };
-      if (parsed.app !== "atlas" && parsed.app !== "atado") {
-        setImportNotice("Ese archivo no es una exportación de Atlas.");
-        return;
-      }
-      if (parsed.kind === "bundle") {
-        importData.mutate(
-          { data: text },
-          { onSuccess: () => setImportNotice("Bundle importado. Lo encontrarás en la portada.") },
-        );
-      } else {
-        setPendingImport(text);
-      }
+      const parsed = JSON.parse(text.replace(/^\uFEFF/, "")) as { app?: string; kind?: string } | null;
+      if (parsed?.app !== "atlas" && parsed?.app !== "atado") return setNotice("Ese archivo no es una exportación de Atlas.");
+      if (parsed.kind === "bundle") runImport(text);
+      else setPending(text);
     } catch {
-      setImportNotice("El archivo no se pudo leer como JSON.");
+      setNotice("Ese archivo no se pudo leer: no es un JSON.");
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-24">
-      <header className="pt-5">
-        <h1 className="text-2xl font-extrabold">Ajustes</h1>
-      </header>
+    <main className="page">
+      <h1 className="title pt-4">Ajustes</h1>
 
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          ASPECTO
-        </h2>
-        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <label className="block text-sm font-bold" htmlFor="set-theme">Tema</label>
-          <select id="set-theme" value={theme} onChange={(e) => set("theme", e.target.value)} className="mt-1 w-full rounded-xl px-3 py-2" style={inputStyle}>
-            <option value="sistema">Seguir el sistema</option>
-            <option value="claro">Claro</option>
-            <option value="oscuro">Oscuro</option>
-            <option value="oled">OLED (negro puro)</option>
-          </select>
-          <label className="mt-4 block text-sm font-bold" htmlFor="set-font">Fuente</label>
-          <select id="set-font" value={font} onChange={(e) => set("font", e.target.value)} className="mt-1 w-full rounded-xl px-3 py-2" style={inputStyle}>
-            <option value="redonda">Redonda (por defecto)</option>
-            <option value="clasica">Clásica (serif)</option>
-            <option value="mono">Monoespaciada</option>
-          </select>
-          <label className="mt-4 block text-sm font-bold" htmlFor="set-size">
-            Tamaño del texto de las notas: {textSize}px
-          </label>
-          <input
-            id="set-size"
-            type="range"
-            min={13}
-            max={70}
-            step={1}
-            value={textSize}
-            onChange={(e) => set("textSize", e.target.value)}
-            className="w-full accent-[var(--accent)]"
-          />
-          <label className="mt-2 block text-sm font-bold" htmlFor="set-leading">Altura de línea</label>
-          <select id="set-leading" value={lineHeight} onChange={(e) => set("lineHeight", e.target.value)} className="mt-1 w-full rounded-xl px-3 py-2" style={inputStyle}>
-            <option value="1.4">Compacta (1.4)</option>
-            <option value="1.6">Normal (1.6)</option>
-            <option value="1.85">Amplia (1.85)</option>
-          </select>
-        </div>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          ETIQUETAS GLOBALES
-        </h2>
-        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <p className="mb-3 text-sm" style={{ color: "var(--dim)" }}>
-            Disponibles en todos los bundles: sirven para mover y encontrar contenido entre bundles.
-          </p>
-          <TagManager state={state} bundleId={null} />
-        </div>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          PLANTILLAS DE BUNDLE
-        </h2>
-        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          {state.templates.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--dim)" }}>
-              Aún no hay plantillas. Guarda una desde los ajustes de un bundle o desde una nota.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {state.templates.map((tpl) => (
-                <div key={tpl.id} className="flex items-center gap-2 rounded-2xl px-3 py-2" style={{ border: "1px solid var(--border)" }}>
-                  <LayoutTemplate size={17} aria-hidden style={{ color: "var(--accent)" }} />
-                  <span className="flex-1 font-bold">{tpl.name}</span>
-                  <button type="button" onClick={() => fromTemplate.mutate({ templateId: tpl.id })} className="rounded-full px-3 py-1.5 text-xs font-bold" style={ghostBtn}>
-                    Crear bundle
-                  </button>
-                  <button type="button" aria-label={`Borrar plantilla ${tpl.name}`} onClick={() => deleteTemplate.mutate({ id: tpl.id })} className="rounded-full p-1.5" style={{ color: "var(--danger)" }}>
-                    <Trash2 size={15} aria-hidden />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          RESPALDO: EXPORTAR E IMPORTAR
-        </h2>
-        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <p className="text-sm" style={{ color: "var(--dim)" }}>
-            Exporta todo (bundles, grupos, etiquetas, notas y plantillas) a un archivo JSON, e impórtalo cuando
-            quieras para restaurarlo. Importar una exportación completa reemplaza lo que haya ahora.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                exportAll.mutate(
-                  {},
-                  {
-                    onSuccess: (r) => {
-                      const blob = new Blob([r.data], { type: "application/json" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = "atlas-respaldo.json";
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(url), 3000);
-                    },
-                  },
-                )
-              }
-              className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold text-white"
-              style={primaryBtn}
-            >
-              <Download size={16} aria-hidden /> Exportar todo
-            </button>
-            <button type="button" onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold" style={ghostBtn}>
-              <Upload size={16} aria-hidden /> Importar archivo
-            </button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              aria-label="Archivo JSON a importar"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleFile(file);
-                e.target.value = "";
-              }}
-            />
+      <section className="mt-5">
+        <h2 className="section mb-2.5">Aspecto</h2>
+        <div className="card space-y-4 p-3.5">
+          <div>
+            <span className="label">Tema</span>
+            <Segmented label="Tema" value={s.theme ?? "sistema"} onChange={(v) => set("theme", v)} options={[{ value: "sistema", label: "Sistema" }, { value: "claro", label: "Claro" }, { value: "oscuro", label: "Oscuro" }, { value: "oled", label: "Negro" }]} />
           </div>
-          {importNotice ? (
-            <p className="mt-2 text-sm font-semibold" style={{ color: "var(--sage)" }}>
-              {importNotice}
-            </p>
-          ) : null}
+          <div>
+            <span className="label">Letra</span>
+            <Segmented label="Letra" value={s.font ?? "redonda"} onChange={(v) => set("font", v)} options={[{ value: "redonda", label: "Redonda" }, { value: "clasica", label: "Clásica" }, { value: "mono", label: "Fija" }]} />
+          </div>
+          <div>
+            <label className="label" htmlFor="set-size">Tamaño del texto de las notas: {s.textSize ?? "16"}px</label>
+            <input id="set-size" type="range" min={13} max={70} step={1} value={Number(s.textSize ?? "16")} onChange={(e) => set("textSize", e.target.value)} className="h-10 w-full" style={{ accentColor: "var(--accent)" }} />
+          </div>
+          <div>
+            <span className="label">Espacio entre renglones</span>
+            <Segmented label="Espacio entre renglones" value={s.lineHeight ?? "1.6"} onChange={(v) => set("lineHeight", v)} options={[{ value: "1.4", label: "Junto" }, { value: "1.6", label: "Normal" }, { value: "1.85", label: "Amplio" }]} />
+          </div>
+          <p className="md-body rounded-xl p-3" style={{ background: "var(--bg)" }}>Así se lee una nota.</p>
         </div>
       </section>
 
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          PAPELERA
-        </h2>
-        <button type="button" onClick={onOpenTrash} className="flex w-full items-center gap-3 rounded-2xl p-4 text-left font-bold" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <Trash2 size={19} aria-hidden style={{ color: "var(--accent)" }} />
-          Papelera
-          <span className="ml-auto text-sm" style={{ color: "var(--dim)" }}>
-            {trashedCount} nota{trashedCount === 1 ? "" : "s"}
-          </span>
-        </button>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-          GUÍA RÁPIDA
-        </h2>
-        <div className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <button type="button" onClick={() => setGuideOpen(!guideOpen)} aria-expanded={guideOpen} className="w-full text-left font-bold">
-            Primeros pasos {guideOpen ? "· ocultar" : "· mostrar"}
-          </button>
-          {guideOpen ? (
-            <div className="mt-3 space-y-3 text-sm leading-relaxed">
-              <p>
-                <strong>¿Qué es un bundle?</strong> Es un cuaderno: un tema con su nombre, icono y color. Dentro
-                guardas notas. Ideas para empezar: <em>Recetas</em>, <em>Películas por ver</em>,{" "}
-                <em>Notas de estudio</em>, <em>Diario</em>, <em>Libros por leer</em>.
-              </p>
-              <p>
-                <strong>Etiquetas.</strong> Cada bundle tiene las suyas y además hay etiquetas globales para todos.
-                Una etiqueta marcada como «de tarea» convierte sus notas en tareas que se pueden completar. Una
-                etiqueta también puede poner botones en sus notas: archivar, mover a otro bundle o cambiar de
-                etiqueta.
-              </p>
-              <p>
-                <strong>Tablero.</strong> Dentro de un bundle, el botón Tablero convierte las etiquetas en
-                columnas: mover una nota de columna le cambia la etiqueta.
-              </p>
-              <p>
-                <strong>Plantillas.</strong> Guarda un bundle entero como plantilla cuando repites la misma
-                estructura (por ejemplo, una lista de la compra semanal) y crea bundles nuevos desde ella.
-              </p>
-              <p>
-                <strong>La rueda.</strong> En cualquier nota, en un bundle o en la bandeja desechable, la rueda
-                convierte el contenido a TXT, Markdown, HTML, CSV, JSON, RTF, DOCX, PDF (para imprimir) o EPUB.
-              </p>
-              <p>
-                <strong>Bandeja desechable.</strong> Es solo para formato: pegar, limpiar, convertir y copiar.
-                Nunca se mezcla con tus bundles, y puede borrarse sola al copiar.
-              </p>
-              <p style={{ color: "var(--dim)" }}>
-                En camino, todavía no en esta versión: widgets del teléfono, fijar notas a la bandeja de
-                notificaciones, alarmas del sistema con la app cerrada y sincronización entre dispositivos.
-                Los adjuntos de imagen pueden subirse desde el teléfono o el ordenador (se guardan reducidos
-                dentro de la nota) o pegarse como enlace.
-              </p>
+      <section className="mt-7">
+        <h2 className="section">Respaldo</h2>
+        <p className="small dim mb-2.5 mt-1">Tus notas viven solo en este dispositivo. Un respaldo guarda todo en un archivo, y con ese archivo se recupera aquí o en otro teléfono.</p>
+        <div className="card p-3.5">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button type="button" onClick={() => void exportEverything(say)} className="btn btn-main"><Download size={18} aria-hidden /> Exportar todo</button>
+            <button type="button" onClick={() => fileRef.current?.click()} className="btn"><Upload size={18} aria-hidden /> Importar archivo</button>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="Archivo JSON a importar"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleFile(file);
+              e.target.value = "";
+            }}
+          />
+          {notice ? <p className="error" role="alert">{notice}</p> : null}
+          <div className="mt-4">
+            <div className="small flex justify-between font-semibold"><span>Espacio usado</span><span>{percent}% de 5 MB</span></div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full" style={{ background: "var(--surface-alt)" }} role="meter" aria-label="Espacio usado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+              <div className="h-full rounded-full" style={{ width: `${Math.max(1, percent)}%`, background: percent > 80 ? "var(--danger)" : "var(--sage)" }} />
             </div>
-          ) : null}
+            {percent > 80 ? <p className="tiny mt-1.5" style={{ color: "var(--danger)" }}>Queda poco. Las fotos dentro de las notas son lo que más ocupa.</p> : null}
+          </div>
         </div>
       </section>
 
-      {pendingImport ? (
-        <Sheet title="Importar exportación completa" onClose={() => setPendingImport(null)}>
-          <p className="text-sm" style={{ color: "var(--dim)" }}>
-            Esto reemplaza todos los bundles, notas, etiquetas y plantillas actuales por los del archivo. Si
-            quieres conservar lo de ahora, exporta primero un respaldo.
-          </p>
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={() => setPendingImport(null)} className="flex-1 rounded-full px-4 py-2.5 font-bold" style={ghostBtn}>
-              Cancelar
+      <section className="mt-7">
+        <h2 className="section">Etiquetas globales</h2>
+        <p className="small dim mb-2.5 mt-1">Sirven en todos los bundles.</p>
+        <TagManager state={state} bundleId={null} />
+      </section>
+
+      <section className="mt-7">
+        <h2 className="section mb-2.5">Plantillas de bundle</h2>
+        {state.templates.length === 0 ? (
+          <p className="empty small dim">Guarda una desde los ajustes de un bundle o desde el menú de una nota.</p>
+        ) : (
+          <div className="card list">
+            {state.templates.map((t) => (
+              <div key={t.id} className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5">
+                <LayoutTemplate size={19} aria-hidden className="shrink-0" style={{ color: "var(--accent-text)" }} />
+                <span className="min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{t.name}</span>
+                <button type="button" onClick={() => fromTemplate.mutate({ templateId: t.id }, { onSuccess: (r) => { go({ name: "bundle", bundleId: r.id }); say("Bundle creado desde la plantilla."); } })} className="btn btn-sm">Crear bundle</button>
+                <button type="button" aria-label={`Borrar plantilla ${t.name}`} onClick={() => setConfirmTpl(t)} className="icon-btn"><Trash2 size={18} aria-hidden /></button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-7 space-y-3">
+        <div className="card list">
+          <button type="button" onClick={() => go({ name: "papelera" })} className="row font-bold">
+            <Trash2 size={20} aria-hidden style={{ color: "var(--accent-text)" }} />
+            <span className="flex-1">Papelera</span>
+            <span className="small dim">{plural(trashed, "nota")}</span>
+            <ChevronRight size={18} className="dim" aria-hidden />
+          </button>
+          <div>
+            <button type="button" onClick={() => setGuide(!guide)} aria-expanded={guide} className="row font-bold">
+              <BundleIconView name="Lightbulb" size={20} />
+              <span className="flex-1">Guía rápida</span>
+              {guide ? <ChevronUp size={18} className="dim" aria-hidden /> : <ChevronDown size={18} className="dim" aria-hidden />}
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                importData.mutate(
-                  { data: pendingImport },
-                  {
-                    onSuccess: () => {
-                      setPendingImport(null);
-                      setImportNotice("Importación completa. Tus datos se restauraron desde el archivo.");
-                    },
-                  },
-                )
-              }
-              className="flex-1 rounded-full px-4 py-2.5 font-bold text-white"
-              style={primaryBtn}
-            >
-              Reemplazar todo
-            </button>
+            {guide ? (
+              <div className="small space-y-3 px-3.5 pb-4 pt-1">
+                <p><strong>Bundle.</strong> Un cuaderno con su nombre, icono y color. Dentro van las notas. Varios bundles se juntan en un grupo.</p>
+                <p><strong>Etiquetas.</strong> Cada bundle tiene las suyas y las globales sirven en todos. Una «de tarea» deja marcar la nota como completa. Una etiqueta también puede poner botones en sus notas: archivar, mover o cambiar de etiqueta.</p>
+                <p><strong>Tablero.</strong> Convierte las etiquetas del bundle en columnas. Arrastra una nota por su asa, o elige la columna en su lista, y cambia de etiqueta.</p>
+                <p><strong>Recordatorio.</strong> Si se repite, al marcarlo hecho pasa a su próxima fecha.</p>
+                <p><strong>Rueda.</strong> Descarga una nota, un bundle entero o el texto de la bandeja en nueve formatos.</p>
+                <p><strong>Lo que Atlas no hace.</strong> No suena con la app cerrada, no tiene widgets y no sincroniza entre dispositivos: para pasar tus notas a otro, usa el respaldo.</p>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <p className="tiny dim text-center">Atlas {__ATLAS_VERSION__}</p>
+      </section>
+
+      {pending ? (
+        <Sheet title="Reemplazar todo con el archivo" onClose={() => setPending(null)}>
+          <p className="small dim">Lo que tienes ahora ({plural(state.bundles.length, "bundle")} y {plural(state.notes.length, "nota")}) sale y entra lo del archivo. Si quieres conservarlo, descarga antes un respaldo.</p>
+          <div className="mt-4 grid gap-2">
+            <button type="button" onClick={() => void exportEverything(say)} className="btn"><Download size={18} aria-hidden /> Descargar respaldo antes</button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setPending(null)} className="btn">Cancelar</button>
+              <button type="button" onClick={() => { runImport(pending); setPending(null); }} className="btn btn-danger-full">Reemplazar todo</button>
+            </div>
           </div>
         </Sheet>
       ) : null}
-    </div>
+      {confirmTpl ? (
+        <Confirm title={`Borrar «${confirmTpl.name}»`} message="Los bundles que ya creaste con ella se quedan." confirmLabel="Borrar plantilla" onCancel={() => setConfirmTpl(null)} onConfirm={() => { deleteTemplate.mutate({ id: confirmTpl.id }, { onSuccess: () => say("Plantilla borrada.", { undo: true }) }); setConfirmTpl(null); }} />
+      ) : null}
+    </main>
   );
 }

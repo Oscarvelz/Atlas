@@ -1,87 +1,190 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { useQuery } from "@tanstack/react-query";
-// Edición local: sin SDK de Muse. La franja de área segura y el aviso de
-// errores del SDK no aplican; los errores ya salen en español de la capa local.
-const SafeAreaTopScrim = (_props: { backgroundColor?: string }) => null;
-const setFailureNoticeText = (
-  _fn: (error: unknown, message: string) => string,
-) => {};
-import { Bell, Eraser, Layers, Settings } from "lucide-react";
-import { api } from "./api";
-import { isOverdue, type State } from "./lib";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, Eraser, Layers, Settings, TriangleAlert } from "lucide-react";
+import { api, storage } from "./api";
+import { download, isOverdue, type State } from "./lib";
 import { Home } from "./Home";
 import { BundleView } from "./BundleView";
 import { NoteEditor } from "./NoteEditor";
 import { Tray } from "./Tray";
-import { RemindersPage, SettingsPage, TrashPage } from "./Pages";
+import { RemindersPage, SettingsPage, TrashPage, exportEverything } from "./Pages";
+import { go, native, up, useScreen, type Screen } from "./nav";
+import { ToastHost, useSay } from "./ui";
 
-setFailureNoticeText((_error, message) => {
-  if (/[áéíóúñ¿¡]/i.test(message) || !/invalid|expected|required/i.test(message)) {
-    return message;
+type Tone = "claro" | "oscuro" | "oled";
+
+function useTone(theme: string): Tone {
+  const dark = useSyncExternalStore(
+    (l) => {
+      const mq = window.matchMedia("(prefers-color-scheme: dark)");
+      mq.addEventListener("change", l);
+      return () => mq.removeEventListener("change", l);
+    },
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  if (theme === "claro" || theme === "oscuro" || theme === "oled") return theme;
+  return dark ? "oscuro" : "claro";
+}
+
+/** Reloj de la app: un aviso vence aunque nadie toque nada. */
+function useClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const t = setInterval(tick, 20_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+  return now;
+}
+
+function Missing({ text }: { text: string }) {
+  return (
+    <main className="page pt-16 text-center">
+      <p className="section">{text}</p>
+      <button type="button" onClick={() => go({ name: "home" })} className="btn btn-main mt-4">Ir a la portada</button>
+    </main>
+  );
+}
+
+function StorageNotices() {
+  const st = useSyncExternalStore(storage.subscribe, storage.get);
+  const say = useSay();
+  if (st.saved && !st.rescued) return null;
+  return (
+    <div className="page" style={{ paddingBottom: 0, paddingTop: "0.75rem" }} role="alert">
+      <div className="card flex gap-3 p-3.5" style={{ background: "var(--danger-soft)", color: "var(--danger)", borderColor: "transparent" }}>
+        <TriangleAlert size={20} className="mt-0.5 shrink-0" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="small font-bold">
+            {st.saved
+              ? "Tus datos guardados no se pudieron leer. Hay una copia intacta aparte."
+              : "Lo último no se pudo guardar: este dispositivo no tiene espacio. Sigue aquí mientras no cierres Atlas."}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {st.saved ? (
+              <>
+                <button type="button" className="btn btn-sm btn-danger-full" onClick={() => download("atlas-copia-ilegible.json", storage.rescueCopy() ?? "", "application/json")}>
+                  Descargar la copia
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => storage.dropRescue()}>Ya no la necesito</button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-sm btn-danger-full" onClick={() => void exportEverything(say)}>
+                Descargar un respaldo
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Shell({ state }: { state: State }) {
+  const screen = useScreen();
+  const say = useSay();
+  const now = useClock();
+  const overdue = state.notes.filter((n) => isOverdue(n) && !n.trashed);
+
+  // Con la app abierta, un recordatorio que vence se anuncia solo.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const keys = overdue.map((n) => `${n.id}:${n.reminderAt}`);
+    if (!seen.current) seen.current = new Set(keys);
+    for (const n of overdue) {
+      const key = `${n.id}:${n.reminderAt}`;
+      if (seen.current.has(key)) continue;
+      seen.current.add(key);
+      // Una fecha puesta ya en el pasado no es un aviso que acaba de sonar.
+      if ((n.reminderAt ?? 0) < now - 120_000) continue;
+      say(`Aviso: ${n.title || "nota sin título"}`, {
+        action: { label: "Abrir", run: () => go({ name: "note", bundleId: n.bundleId, noteId: n.id }) },
+      });
+    }
+  });
+
+  const bundle = "bundleId" in screen ? state.bundles.find((b) => b.id === screen.bundleId) : undefined;
+  let page: ReactNode;
+  if (screen.name === "home") page = <Home state={state} />;
+  else if (screen.name === "bandeja") page = <Tray />;
+  else if (screen.name === "avisos") page = <RemindersPage state={state} />;
+  else if (screen.name === "ajustes") page = <SettingsPage state={state} />;
+  else if (screen.name === "papelera") page = <TrashPage state={state} />;
+  else if (!bundle) page = <Missing text="Ese bundle ya no existe." />;
+  else if (screen.name === "bundle") page = <BundleView key={bundle.id} state={state} bundle={bundle} />;
+  else {
+    const note = state.notes.find((n) => n.id === screen.noteId && !n.trashed && n.bundleId === bundle.id);
+    page = note ? (
+      <NoteEditor key={note.id} state={state} note={note} bundle={bundle} onBack={up} />
+    ) : (
+      <Missing text="Esa nota ya no está aquí." />
+    );
   }
-  return "No se pudo completar la acción. Revisa los datos e inténtalo de nuevo.";
-});
 
-type Screen =
-  | { name: "home" }
-  | { name: "bundle"; bundleId: number }
-  | { name: "note"; bundleId: number; noteId: number }
-  | { name: "bandeja" }
-  | { name: "avisos" }
-  | { name: "ajustes" }
-  | { name: "papelera" };
-
-const HASH_TABS: Record<string, Screen["name"]> = {
-  "#/bandeja": "bandeja",
-  "#/avisos": "avisos",
-  "#/ajustes": "ajustes",
-};
-
-export function App() {
-  const [screen, setScreen] = useState<Screen>(() => {
-    const tab = HASH_TABS[window.location.hash];
-    return tab ? ({ name: tab } as Screen) : { name: "home" };
-  });
-  const stateQuery = useQuery({
-    queryKey: ["state"],
-    queryFn: () => api.getState({}),
-  });
-
-  const state: State | undefined = stateQuery.data;
-  const settings = state?.settings ?? {};
-  const theme = settings.theme ?? "sistema";
-  const font = settings.font ?? "redonda";
-  const textSize = settings.textSize ?? "16";
-  const lineHeight = settings.lineHeight ?? "1.6";
-
-  const overdueCount = useMemo(
-    () => (state ? state.notes.filter((n) => isOverdue(n)).length : 0),
-    [state],
+  const tab: Screen["name"] =
+    screen.name === "bundle" || screen.name === "note" ? "home" : screen.name === "papelera" ? "ajustes" : screen.name;
+  const item = (name: "home" | "bandeja" | "avisos" | "ajustes", label: string, icon: ReactNode, badge = 0) => (
+    <button
+      key={name}
+      type="button"
+      aria-label={badge > 0 ? `${label}, ${badge} sin atender` : label}
+      aria-current={tab === name ? "page" : undefined}
+      onClick={() => {
+        if (screen.name === name) window.scrollTo({ top: 0, behavior: "smooth" });
+        else go({ name });
+      }}
+      className="nav-item"
+    >
+      <span aria-hidden>{icon}</span>
+      <span>{label}</span>
+      {badge > 0 ? (
+        <span className="absolute left-1/2 top-0.5 ml-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-extrabold" style={{ background: "var(--danger)", color: "var(--on-danger)" }}>
+          {badge}
+        </span>
+      ) : null}
+    </button>
   );
 
-  const rootStyle = {
-    "--note-size": `${textSize}px`,
-    "--note-leading": lineHeight,
-  } as CSSProperties;
+  return (
+    <>
+      <StorageNotices />
+      {page}
+      <nav aria-label="Navegación principal" className="nav">
+        <div>
+          {item("home", "Bundles", <Layers size={21} />)}
+          {item("bandeja", "Bandeja", <Eraser size={21} />)}
+          {item("avisos", "Avisos", <Bell size={21} />, overdue.length)}
+          {item("ajustes", "Ajustes", <Settings size={21} />)}
+        </div>
+      </nav>
+    </>
+  );
+}
 
-  const openNote = (bundleId: number, noteId: number) =>
-    setScreen({ name: "note", bundleId, noteId });
-  const openBundle = (bundleId: number) => setScreen({ name: "bundle", bundleId });
+export function App() {
+  const queryClient = useQueryClient();
+  const stateQuery = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}) });
+  const state: State | undefined = stateQuery.data;
+  const settings = state?.settings ?? {};
+  const tone = useTone(settings.theme ?? "sistema");
+  const font = ["redonda", "clasica", "mono"].includes(settings.font ?? "") ? settings.font : "redonda";
+  const rootStyle = useMemo(
+    () => ({ "--note-size": `${settings.textSize ?? "16"}px`, "--note-leading": settings.lineHeight ?? "1.6" }) as CSSProperties,
+    [settings.textSize, settings.lineHeight],
+  );
 
-  // Las pestañas principales viven en el hash (#/bandeja, #/avisos,
-  // #/ajustes) para que los accesos directos de la pantalla de inicio
-  // (manifest shortcuts) abran en su pestaña.
+  // Otra ventana de Atlas cambió los datos: esta se pone al día.
   useEffect(() => {
-    const onHash = () => {
-      const tab = HASH_TABS[window.location.hash];
-      if (tab) setScreen({ name: tab } as Screen);
-      else if (window.location.hash === "#/" || window.location.hash === "") {
-        setScreen({ name: "home" });
-      }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "atlas.v1") void queryClient.invalidateQueries({ queryKey: ["state"] });
     };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
 
   // La cáscara de Android pinta sus franjas (la de estado arriba y la de
   // navegación abajo, fuera de la web) con el color que la web le pasa por
@@ -89,177 +192,31 @@ export function App() {
   // barra clara bajo la app en modo oscuro. En el navegador no hay puente
   // y solo se ajusta el color del tema del propio navegador.
   useEffect(() => {
-    const sync = () => {
-      const el = document.querySelector(".app-root");
-      if (!el) return;
-      const bg = getComputedStyle(el).getPropertyValue("--bg").trim();
-      if (!bg) return;
-      const w = window as unknown as { AtlasNative?: { setChrome?: (c: string) => void } };
-      try {
-        w.AtlasNative?.setChrome?.(bg);
-      } catch {
-        // Sin puente: nada que pintar fuera de la web.
-      }
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
-    };
-    sync();
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
-  }, [theme]);
-
-  const goTab = (name: Screen["name"]) => {
-    const hash =
-      name === "bandeja"
-        ? "#/bandeja"
-        : name === "avisos"
-          ? "#/avisos"
-          : name === "ajustes"
-            ? "#/ajustes"
-            : "#/";
-    if (window.location.hash !== hash) window.location.hash = hash;
-    setScreen({ name } as Screen);
-  };
-
-  const navItem = (
-    name: Screen["name"],
-    label: string,
-    icon: React.ReactNode,
-    badge?: number,
-  ) => {
-    const active =
-      screen.name === name ||
-      (name === "home" && (screen.name === "bundle" || screen.name === "note")) ||
-      (name === "ajustes" && screen.name === "papelera");
-    return (
-      <button
-        key={name}
-        type="button"
-        aria-label={label}
-        aria-current={active ? "page" : undefined}
-        onClick={() => goTab(name)}
-        className="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-bold"
-        style={{ color: active ? "var(--accent)" : "var(--dim)" }}
-      >
-        {icon}
-        {label}
-        {badge != null && badge > 0 ? (
-          <span
-            className="absolute right-1/2 top-1 flex h-5 min-w-5 translate-x-5 items-center justify-center rounded-full px-1 text-[10px] font-extrabold text-white"
-            style={{ background: "var(--danger)" }}
-          >
-            {badge}
-          </span>
-        ) : null}
-      </button>
-    );
-  };
+    const el = document.querySelector(".app-root");
+    if (!el) return;
+    const bg = getComputedStyle(el).getPropertyValue("--bg").trim();
+    document.documentElement.dataset.tone = tone;
+    document.documentElement.style.background = bg;
+    try {
+      native()?.setChrome?.(bg);
+    } catch {
+      // Sin puente: nada que pintar fuera de la web.
+    }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+  }, [tone]);
 
   return (
-    <div
-      className={`app-root font-${font}`}
-      data-theme={theme}
-      style={rootStyle}
-    >
-      <SafeAreaTopScrim backgroundColor="var(--bg)" />
-      {stateQuery.isPending ? (
-        <main className="px-4 py-16 text-center">
-          <p className="font-bold">Cargando tus bundles…</p>
-        </main>
-      ) : stateQuery.error || !state ? (
-        <main className="px-4 py-16 text-center">
-          <p className="font-bold">No se pudieron cargar tus datos.</p>
-          <button
-            type="button"
-            onClick={() => void stateQuery.refetch()}
-            className="mt-3 rounded-full px-5 py-2 font-bold text-white"
-            style={{ background: "var(--accent)" }}
-          >
-            Reintentar
-          </button>
-        </main>
-      ) : (
-        <>
-          {screen.name === "home" ? (
-            <Home state={state} onOpenBundle={openBundle} onOpenNote={openNote} />
-          ) : null}
-          {screen.name === "bundle" ? (
-            (() => {
-              const bundle = state.bundles.find((b) => b.id === screen.bundleId);
-              if (!bundle) {
-                return (
-                  <main className="px-4 py-16 text-center">
-                    <p className="font-bold">Ese bundle ya no existe.</p>
-                    <button type="button" onClick={() => setScreen({ name: "home" })} className="mt-3 font-bold" style={{ color: "var(--accent)" }}>
-                      Volver a la portada
-                    </button>
-                  </main>
-                );
-              }
-              return (
-                <BundleView
-                  key={bundle.id}
-                  state={state}
-                  bundle={bundle}
-                  onBack={() => setScreen({ name: "home" })}
-                  onOpenNote={(noteId) => openNote(bundle.id, noteId)}
-                />
-              );
-            })()
-          ) : null}
-          {screen.name === "note" ? (
-            (() => {
-              const bundle = state.bundles.find((b) => b.id === screen.bundleId);
-              const note = state.notes.find((n) => n.id === screen.noteId);
-              if (!bundle || !note) {
-                return (
-                  <main className="px-4 py-16 text-center">
-                    <p className="font-bold">Esa nota ya no existe.</p>
-                    <button type="button" onClick={() => setScreen({ name: "home" })} className="mt-3 font-bold" style={{ color: "var(--accent)" }}>
-                      Volver a la portada
-                    </button>
-                  </main>
-                );
-              }
-              return (
-                <NoteEditor
-                  key={note.id}
-                  state={state}
-                  note={note}
-                  bundle={bundle}
-                  onBack={() => openBundle(bundle.id)}
-                />
-              );
-            })()
-          ) : null}
-          {screen.name === "bandeja" ? <Tray /> : null}
-          {screen.name === "avisos" ? (
-            <RemindersPage state={state} onOpenNote={openNote} />
-          ) : null}
-          {screen.name === "ajustes" ? (
-            <SettingsPage state={state} onOpenTrash={() => setScreen({ name: "papelera" })} />
-          ) : null}
-          {screen.name === "papelera" ? (
-            <TrashPage state={state} onBack={() => setScreen({ name: "ajustes" })} />
-          ) : null}
-        </>
-      )}
-
-      <nav
-        aria-label="Navegación principal"
-        className="fixed inset-x-0 bottom-0 z-30 flex pb-safe"
-        style={{
-          background: "var(--surface)",
-          borderTop: "1px solid var(--border)",
-        }}
-      >
-        <div className="mx-auto flex w-full max-w-3xl">
-          {navItem("home", "Bundles", <Layers size={22} aria-hidden />)}
-          {navItem("bandeja", "Bandeja", <Eraser size={22} aria-hidden />)}
-          {navItem("avisos", "Avisos", <Bell size={22} aria-hidden />, overdueCount)}
-          {navItem("ajustes", "Ajustes", <Settings size={22} aria-hidden />)}
-        </div>
-      </nav>
+    <div className={`app-root font-${font}`} data-tone={tone} style={rootStyle}>
+      <ToastHost>
+        {state ? (
+          <Shell state={state} />
+        ) : stateQuery.error ? (
+          <main className="page pt-16 text-center">
+            <p className="section">No se pudieron cargar tus datos.</p>
+            <button type="button" onClick={() => void stateQuery.refetch()} className="btn btn-main mt-4">Reintentar</button>
+          </main>
+        ) : null}
+      </ToastHost>
     </div>
   );
 }

@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from "react";
+
+// Navegación por historial: cada pantalla tiene su dirección y cada ventana
+// abierta ocupa un paso. Así «atrás» (del navegador o del teléfono) cierra lo
+// último que se abrió, en vez de cerrar la app.
+
+export type Screen =
+  | { name: "home" }
+  | { name: "bundle"; bundleId: number }
+  | { name: "note"; bundleId: number; noteId: number }
+  | { name: "bandeja" }
+  | { name: "avisos" }
+  | { name: "ajustes" }
+  | { name: "papelera" };
+
+export function toHash(s: Screen): string {
+  switch (s.name) {
+    case "home": return "#/";
+    case "bundle": return `#/bundle/${s.bundleId}`;
+    case "note": return `#/bundle/${s.bundleId}/nota/${s.noteId}`;
+    case "papelera": return "#/ajustes/papelera";
+    default: return `#/${s.name}`;
+  }
+}
+
+export function fromHash(hash: string): Screen {
+  const note = /^#\/bundle\/(\d+)\/nota\/(\d+)$/.exec(hash);
+  if (note) return { name: "note", bundleId: Number(note[1]), noteId: Number(note[2]) };
+  const bundle = /^#\/bundle\/(\d+)$/.exec(hash);
+  if (bundle) return { name: "bundle", bundleId: Number(bundle[1]) };
+  if (hash === "#/ajustes/papelera") return { name: "papelera" };
+  if (hash === "#/bandeja" || hash === "#/avisos" || hash === "#/ajustes") {
+    return { name: hash.slice(2) as "bandeja" | "avisos" | "ajustes" };
+  }
+  return { name: "home" };
+}
+
+export function parentOf(s: Screen): Screen | null {
+  if (s.name === "home") return null;
+  if (s.name === "note") return { name: "bundle", bundleId: s.bundleId };
+  if (s.name === "papelera") return { name: "ajustes" };
+  return { name: "home" };
+}
+
+interface Overlay { close: () => void }
+interface Entry { atlasPrev?: string | null; atlasOverlay?: boolean }
+
+let current: Screen = fromHash(window.location.hash);
+let notify: (s: Screen) => void = () => {};
+const overlays: Overlay[] = [];
+/** Pasos del historial de ventanas que ya se cerraron con su propio botón. */
+let stale = 0;
+/** Un retroceso pedido por Atlas: al llegar se ejecuta lo que faltaba. */
+let arriving: (() => void) | null = null;
+
+const state = (): Entry => (window.history.state ?? {}) as Entry;
+
+function show(s: Screen): void {
+  const changed = toHash(s) !== toHash(current);
+  current = s;
+  notify(s);
+  if (changed) window.scrollTo(0, 0);
+}
+
+export function go(s: Screen): void {
+  const hash = toHash(s);
+  if (hash === toHash(current)) return show(s);
+  const entry: Entry = { atlasPrev: toHash(current) };
+  rewind(0, () => window.history.pushState(entry, "", hash));
+  show(s);
+}
+
+/** Retrocede los pasos pedidos más los de las ventanas, abiertas o cerradas. */
+function rewind(steps: number, then: () => void): void {
+  const total = steps + stale + overlays.length;
+  stale = 0;
+  overlays.length = 0;
+  if (total === 0) return then();
+  arriving = then;
+  window.history.go(-total);
+}
+
+/** La flecha de volver: retrocede si el paso anterior es el de arriba. */
+export function up(): void {
+  const parent = parentOf(current);
+  if (!parent) return;
+  const direct = state().atlasPrev === toHash(parent);
+  rewind(direct ? 1 : 0, () => {
+    if (!direct || window.location.hash !== toHash(parent)) {
+      window.history.replaceState({ atlasPrev: null } satisfies Entry, "", toHash(parent));
+    }
+  });
+  show(parent);
+}
+
+window.addEventListener("popstate", () => {
+  if (arriving) {
+    const then = arriving;
+    arriving = null;
+    return then();
+  }
+  const top = overlays.pop();
+  if (top) {
+    top.close();
+    return;
+  }
+  const next = fromHash(window.location.hash);
+  if (toHash(next) === toHash(current) && stale > 0) {
+    // Paso vacío de una ventana ya cerrada: se salta.
+    stale--;
+    window.history.back();
+    return;
+  }
+  stale = 0;
+  show(next);
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  overlays[overlays.length - 1]?.close();
+});
+
+// Lo llama la cáscara de Android al tocar «atrás».
+const w = window as unknown as {
+  AtlasBack?: () => string;
+  AtlasNative?: { atRoot?: (msg: string) => void; setChrome?: (hex: string) => void };
+};
+w.AtlasBack = () => {
+  const top = overlays[overlays.length - 1];
+  if (top) {
+    top.close();
+    return "ok";
+  }
+  if (current.name !== "home") {
+    up();
+    return "ok";
+  }
+  if (!w.AtlasNative?.atRoot) return "none";
+  w.AtlasNative.atRoot("");
+  return "ok";
+};
+export const native = () => w.AtlasNative;
+
+export function useScreen(): Screen {
+  const [screen, setScreen] = useState<Screen>(current);
+  useEffect(() => {
+    notify = setScreen;
+    return () => {
+      notify = () => {};
+    };
+  }, []);
+  return screen;
+}
+
+/** Una ventana abierta: «atrás» y Escape la cierran. */
+export function useOverlay(onClose: () => void): void {
+  const ref = useRef(onClose);
+  ref.current = onClose;
+  useEffect(() => {
+    const o: Overlay = { close: () => ref.current() };
+    overlays.push(o);
+    if (stale > 0) stale--;
+    else window.history.pushState({ ...state(), atlasOverlay: true } satisfies Entry, "");
+    return () => {
+      const i = overlays.indexOf(o);
+      if (i < 0) return;
+      overlays.splice(i, 1);
+      stale++;
+    };
+  }, []);
+}

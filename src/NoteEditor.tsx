@@ -1,987 +1,689 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { actionFields } from "./fields";
-import type { Actions } from "./api";
 import {
-ArrowLeft, Bell, Bold, BookOpen, Check, Code, Copy, Heading2, ImagePlus,
-Italic, Link2, List, ListChecks, ListOrdered, MoreVertical, Pin, Quote,
-Search, Strikethrough, Tag as TagIcon, Trash2, Archive, FolderInput, Undo2, Redo2,
-LayoutTemplate, Palette, X, ChevronRight, AlarmClock, FileText,
+  AlarmClock, Archive, ArchiveRestore, Bell, Bold, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Disc3, FolderInput, Heading2,
+  ImagePlus, Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, MoreVertical, Paperclip, Pencil, Pin, Quote, Redo2,
+  Search, Strikethrough, Tag as TagIcon, Trash2, TriangleAlert, Undo2, X,
 } from "lucide-react";
-import { api } from "./api";
-import {
-NOTE_COLORS, formatDateTime, isOverdue, reminderLabel, renderMarkdown,
-type Bundle, type Note, type State, type Tag,
-} from "./lib";
-import { Confirm, Sheet, Toggle, ghostBtn, inputStyle, primaryBtn, useMut } from "./ui";
+import { api, storage } from "./api";
+import { noteSource } from "./convert";
+import { renderMarkdown } from "./docs";
+import { NOTE_COLORS, fold, formatDateTime, isOverdue, plural, reminderLabel, type Bundle, type Note, type State, type Tag } from "./lib";
+import { go } from "./nav";
+import { BackButton, Field, MenuRow, Sheet, Toggle, tagStyle, useMut, useSay } from "./ui";
 import { Wheel } from "./Wheel";
-import { NOTE_WHEEL_OPTIONS, downloadSourceAs, noteSource } from "./convert";
 
-const FIELDS = actionFields<Actions>();
+interface Edit { text: string; start: number; end: number }
+interface Tool { label: string; icon: ReactNode; apply: (e: Edit) => Edit }
 
-interface ToolbarAction {
-  label: string;
-  icon: React.ReactNode;
-  apply: (text: string, start: number, end: number) => { text: string; selStart: number; selEnd: number };
-}
-
-function wrap(before: string, after: string): ToolbarAction["apply"] {
-  return (text, start, end) => {
-    const selected = text.slice(start, end) || "texto";
-    const next = text.slice(0, start) + before + selected + after + text.slice(end);
-    return { text: next, selStart: start + before.length, selEnd: start + before.length + selected.length };
+/** Pone la marca alrededor; si ya estaba puesta, la quita. */
+function wrap(mark: string, sample: string): Tool["apply"] {
+  return ({ text, start, end }) => {
+    const n = mark.length;
+    const picked = text.slice(start, end);
+    const outside = text.slice(start - n, start) === mark && text.slice(end, end + n) === mark;
+    // «*» suelto y «**» de negrita no son la misma marca.
+    const longer = mark === "*" && (text[start - 2] === "*" || text[end + 1] === "*");
+    if (outside && !longer) {
+      return { text: text.slice(0, start - n) + picked + text.slice(end + n), start: start - n, end: end - n };
+    }
+    if (picked.length > 2 * n && picked.startsWith(mark) && picked.endsWith(mark) && !(mark === "*" && picked.startsWith("**"))) {
+      const inner = picked.slice(n, -n);
+      return { text: text.slice(0, start) + inner + text.slice(end), start, end: start + inner.length };
+    }
+    const body = picked || sample;
+    return { text: text.slice(0, start) + mark + body + mark + text.slice(end), start: start + n, end: start + n + body.length };
   };
 }
 
-function prefixLines(prefix: string): ToolbarAction["apply"] {
-  return (text, start, end) => {
-    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-    const segment = text.slice(lineStart, end);
-    const replaced = segment
-      .split("\n")
-      .map((l) => prefix + l)
+const ANY_PREFIX = /^(\s*)(?:#{1,6} |> |[-*] \[[ xX]\] |[-*] |\d+[.)] )/;
+function prefix(make: (i: number) => string, has: RegExp): Tool["apply"] {
+  return ({ text, start, end }) => {
+    const from = text.lastIndexOf("\n", start - 1) + 1;
+    const stop = text.indexOf("\n", end);
+    const to = stop < 0 ? text.length : stop;
+    const rows = text.slice(from, to).split("\n");
+    const full = rows.filter((r) => r.trim());
+    const off = full.length > 0 && full.every((r) => has.test(r));
+    let i = 0;
+    const next = rows
+      .map((r) => {
+        if (!r.trim() && rows.length > 1) return r;
+        const bare = r.replace(ANY_PREFIX, "$1");
+        return off ? bare : bare.replace(/^(\s*)/, `$1${make(++i)}`);
+      })
       .join("\n");
-    const next = text.slice(0, lineStart) + replaced + text.slice(end);
-    return { text: next, selStart: lineStart, selEnd: lineStart + replaced.length };
+    const out = text.slice(0, from) + next + text.slice(to);
+    return start === end ? { text: out, start: from + next.length, end: from + next.length } : { text: out, start: from, end: from + next.length };
   };
 }
 
-const TOOLBAR: ToolbarAction[] = [
-  { label: "Negrita", icon: <Bold size={18} aria-hidden />, apply: wrap("**", "**") },
-  { label: "Cursiva", icon: <Italic size={18} aria-hidden />, apply: wrap("*", "*") },
-  { label: "Tachado", icon: <Strikethrough size={18} aria-hidden />, apply: wrap("~~", "~~") },
-  { label: "Encabezado", icon: <Heading2 size={18} aria-hidden />, apply: prefixLines("## ") },
-  { label: "Cita", icon: <Quote size={18} aria-hidden />, apply: prefixLines("> ") },
-  { label: "Código", icon: <Code size={18} aria-hidden />, apply: wrap("`", "`") },
+const TOOLS: Tool[] = [
+  { label: "Negrita", icon: <Bold size={19} aria-hidden />, apply: wrap("**", "negrita") },
+  { label: "Cursiva", icon: <Italic size={19} aria-hidden />, apply: wrap("*", "cursiva") },
+  { label: "Tachado", icon: <Strikethrough size={19} aria-hidden />, apply: wrap("~~", "tachado") },
+  { label: "Encabezado", icon: <Heading2 size={19} aria-hidden />, apply: prefix(() => "## ", /^\s*#{1,6} /) },
+  { label: "Lista con viñetas", icon: <List size={19} aria-hidden />, apply: prefix(() => "- ", /^\s*[-*] (?!\[[ xX]\] )/) },
+  { label: "Lista numerada", icon: <ListOrdered size={19} aria-hidden />, apply: prefix((i) => `${i}. `, /^\s*\d+[.)] /) },
+  { label: "Casillas de tarea", icon: <ListChecks size={19} aria-hidden />, apply: prefix(() => "- [ ] ", /^\s*[-*] \[[ xX]\] /) },
+  { label: "Cita", icon: <Quote size={19} aria-hidden />, apply: prefix(() => "> ", /^\s*> /) },
+  { label: "Código", icon: <Code size={19} aria-hidden />, apply: wrap("`", "código") },
   {
     label: "Enlace",
-    icon: <Link2 size={18} aria-hidden />,
-    apply: (text, start, end) => {
-      const selected = text.slice(start, end) || "texto del enlace";
-      const insert = `[${selected}](https://)`;
-      return {
-        text: text.slice(0, start) + insert + text.slice(end),
-        selStart: start + insert.length - 1,
-        selEnd: start + insert.length - 1,
-      };
+    icon: <Link2 size={19} aria-hidden />,
+    apply: ({ text, start, end }) => {
+      const picked = text.slice(start, end);
+      const isUrl = /^https?:\/\/\S+$/.test(picked);
+      const name = isUrl || !picked ? "texto del enlace" : picked;
+      const url = isUrl ? picked : "https://";
+      const out = `${text.slice(0, start)}[${name}](${url})${text.slice(end)}`;
+      const at = isUrl ? start + 1 : start + name.length + 3 + url.length;
+      return { text: out, start: at, end: isUrl ? at + name.length : at };
     },
   },
-  { label: "Lista con viñetas", icon: <List size={18} aria-hidden />, apply: prefixLines("- ") },
-  { label: "Lista numerada", icon: <ListOrdered size={18} aria-hidden />, apply: prefixLines("1. ") },
-  { label: "Casillas de tarea", icon: <ListChecks size={18} aria-hidden />, apply: prefixLines("- [ ] ") },
 ];
 
-export function NoteEditor({
-  state,
-  note,
-  bundle,
-  onBack,
-}: {
-  state: State;
-  note: Note;
-  bundle: Bundle;
-  onBack: () => void;
-}) {
+/** Altura, dentro del área de escritura, a la que cae una letra. */
+function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+  const cs = getComputedStyle(ta);
+  const div = document.createElement("div");
+  for (const k of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "paddingLeft", "paddingRight", "paddingTop"] as const) div.style[k] = cs[k];
+  Object.assign(div.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere", width: `${ta.clientWidth}px`, top: "0", left: "0" });
+  div.textContent = ta.value.slice(0, pos);
+  const mark = document.createElement("span");
+  mark.textContent = "|";
+  div.appendChild(mark);
+  document.body.appendChild(div);
+  const top = mark.offsetTop;
+  div.remove();
+  return top;
+}
+
+export function NoteEditor({ state, note, bundle, onBack }: { state: State; note: Note; bundle: Bundle; onBack: () => void }) {
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState(note.body);
-  const [reading, setReading] = useState(bundle.openInReading);
+  const [reading, setReading] = useState(bundle.openInReading && note.body !== "");
   const [menuOpen, setMenuOpen] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
-  const [confirmTrash, setConfirmTrash] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState("");
-  const [findIndex, setFindIndex] = useState(0);
-  const [savedFlash, setSavedFlash] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const savedRef = useRef({ title: note.title, body: note.body });
-  const latestRef = useRef({ title: note.title, body: note.body });
-  latestRef.current = { title, body };
+  const [findIndex, setFindIndex] = useState(-1);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const readRef = useRef<HTMLDivElement>(null);
+  const saved = useRef({ title: note.title, body: note.body });
+  const latest = useRef({ title, body });
+  latest.current = { title, body };
+  const dirtySince = useRef(0);
+  const bornEmpty = useRef(!note.title && !note.body);
   const queryClient = useQueryClient();
+  const status = useSyncExternalStore(storage.subscribe, storage.get);
+  const say = useSay();
 
-  // Historial de deshacer/rehacer del cuerpo de la nota (los botones de la barra superior y Ctrl+Z / Ctrl+Shift+Z lo usan).
-  const historyRef = useRef<{ past: { text: string; sel: number }[]; future: { text: string; sel: number }[] }>({ past: [], future: [] });
-  const lastHistPush = useRef(0);
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
+  const saveSetting = useMut(api.saveSetting);
+  const updateNote = useMut(api.updateNote);
+  const duplicateNote = useMut(api.duplicateNote);
+  const setNoteTags = useMut(api.setNoteTags);
+  const createTemplateFromNote = useMut(api.createTemplateFromNote);
 
-  // Flush any unsaved text when leaving the editor, so a fast exit never
-  // loses what was typed.
+  // ---------- Guardar ----------
+  const flush = () => {
+    const now = latest.current;
+    if (now.title === saved.current.title && now.body === saved.current.body) return;
+    saved.current = now;
+    dirtySince.current = 0;
+    void api.updateNote({ id: note.id, title: now.title, body: now.body }).then(() => queryClient.invalidateQueries({ queryKey: ["state"] }));
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  const dirty = title !== saved.current.title || body !== saved.current.body;
+
+  // Se guarda al hacer una pausa, y como mucho cada 2 segundos si no la hay.
   useEffect(() => {
+    if (!dirty) return;
+    if (!dirtySince.current) dirtySince.current = Date.now();
+    const t = setTimeout(() => flushRef.current(), Math.min(600, Math.max(0, 2000 - (Date.now() - dirtySince.current))));
+    return () => clearTimeout(t);
+  }, [title, body, dirty]);
+
+  // Al salir de la nota, cambiar de app o cerrarla, nada queda pendiente.
+  useEffect(() => {
+    const now = () => flushRef.current();
+    const hidden = () => {
+      if (document.visibilityState === "hidden") now();
+    };
+    window.addEventListener("pagehide", now);
+    document.addEventListener("visibilitychange", hidden);
     return () => {
-      const latest = latestRef.current;
-      if (latest.title !== savedRef.current.title || latest.body !== savedRef.current.body) {
-        savedRef.current = latest;
-        void api
-          .updateNote({ id: note.id, title: latest.title, body: latest.body })
-          .then(() => queryClient.invalidateQueries({ queryKey: ["state"] }))
-          .catch(() => undefined);
+      window.removeEventListener("pagehide", now);
+      document.removeEventListener("visibilitychange", hidden);
+      now();
+      if (bornEmpty.current && !latest.current.title.trim() && !latest.current.body.trim()) {
+        void api.discardEmptyNote({ id: note.id }).then(({ removed }) => {
+          if (!removed) return;
+          void queryClient.invalidateQueries({ queryKey: ["state"] });
+          say("La nota estaba vacía y no se guardó.");
+        });
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.id]);
+  }, []);
 
-  const saveSetting = useMut((args: Parameters<typeof api.saveSetting>[0]) => api.saveSetting(args));
-  const textSize = Number(state.settings.textSize ?? "16");
-  const changeTextSize = (delta: number) => {
-    const next = Math.min(70, Math.max(13, textSize + delta));
-    if (next !== textSize) saveSetting.mutate({ key: "textSize", value: String(next) });
-  };
-  const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));
-  const duplicateNote = useMut((args: Parameters<typeof api.duplicateNote>[0]) => api.duplicateNote(args));
-  const setNoteTags = useMut((args: Parameters<typeof api.setNoteTags>[0]) => api.setNoteTags(args));
-  const createTag = useMut((args: Parameters<typeof api.createTag>[0]) => api.createTag(args));
-  const addAttachment = useMut((args: Parameters<typeof api.addAttachment>[0]) => api.addAttachment(args));
-  const deleteAttachment = useMut((args: { id: number }) => api.deleteAttachment(args));
-  const createTemplateFromNote = useMut(
-    (args: Parameters<typeof api.createTemplateFromNote>[0]) => api.createTemplateFromNote(args),
-  );
-
-  // El textarea crece solo con el contenido: escribir nunca queda dentro de una caja con scroll propio.
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = ta.scrollHeight + "px";
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.id, reading]);
-
-  // Autosave with debounce; local state is the in-flight copy.
-  useEffect(() => {
-    if (title === savedRef.current.title && body === savedRef.current.body) return;
-    const t = setTimeout(() => {
-      savedRef.current = { title, body };
-      updateNote.mutate(
-        { id: note.id, title, body },
-        {
-          onSuccess: () => {
-            setSavedFlash(true);
-            setTimeout(() => setSavedFlash(false), 1200);
-          },
-        },
-      );
-    }, 700);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [title, body, note.id]);
-
-  const applicableTags = useMemo(
-    () => state.tags.filter((t) => t.bundleId === bundle.id || t.bundleId === null),
-    [state.tags, bundle.id],
-  );
-  const noteTags = applicableTags.filter((t) => note.tagIds.includes(t.id));
-  const hasTaskTag = noteTags.some((t) => t.isTask);
-
-  const findMatches = useMemo(() => {
-    if (!findText) return 0;
-    const hay = body.toLowerCase();
-    const needle = findText.toLowerCase();
-    let count = 0;
-    let idx = hay.indexOf(needle);
-    while (idx !== -1) {
-      count++;
-      idx = hay.indexOf(needle, idx + needle.length);
-    }
-    return count;
-  }, [body, findText]);
-
-  const jumpToMatch = () => {
-    const ta = textareaRef.current;
-    if (!ta || !findText) return;
-    const hay = body.toLowerCase();
-    const needle = findText.toLowerCase();
-    const positions: number[] = [];
-    let idx = hay.indexOf(needle);
-    while (idx !== -1) {
-      positions.push(idx);
-      idx = hay.indexOf(needle, idx + needle.length);
-    }
-    if (!positions.length) return;
-    const pos = positions[findIndex % positions.length] ?? 0;
-    setFindIndex((findIndex + 1) % positions.length);
-    ta.focus();
-    ta.setSelectionRange(pos, pos + needle.length);
+  /** Sale de la nota con todo guardado y después hace el cambio. */
+  const leaveThen = (change: () => void) => {
+    flush();
+    bornEmpty.current = false;
+    onBack();
+    change();
   };
 
-  const applyToolbar = (action: ToolbarAction) => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    pushHistory(body, ta.selectionStart);
-    const result = action.apply(body, ta.selectionStart, ta.selectionEnd);
-    setBody(result.text);
-    requestAnimationFrame(() => {
-      ta.focus();
-      ta.setSelectionRange(result.selStart, result.selEnd);
-      ta.style.height = "auto";
-      ta.style.height = ta.scrollHeight + "px";
-    });
-  };
-
-  const pushHistory = (prevText: string, prevSel: number) => {
-    const h = historyRef.current;
-    const nowTs = Date.now();
-    if (nowTs - lastHistPush.current < 800 && h.past.length > 0) {
-      h.past[h.past.length - 1] = { text: prevText, sel: prevSel };
-    } else {
-      h.past.push({ text: prevText, sel: prevSel });
+  // ---------- Deshacer y rehacer ----------
+  const history = useRef<{ past: Edit[]; future: Edit[]; at: number }>({ past: [], future: [], at: 0 });
+  const [depth, setDepth] = useState({ past: 0, future: 0 });
+  const count = () => setDepth({ past: history.current.past.length, future: history.current.future.length });
+  /** Lo escrito de corrido es un solo paso: se conserva el texto de su inicio. */
+  const remember = (joined: boolean) => {
+    const h = history.current;
+    const ta = taRef.current;
+    const now = Date.now();
+    if (!(joined && now - h.at < 800 && h.past.length > 0)) {
+      h.past.push({ text: body, start: ta?.selectionStart ?? body.length, end: ta?.selectionEnd ?? body.length });
       if (h.past.length > 200) h.past.shift();
     }
     h.future = [];
-    lastHistPush.current = nowTs;
-    setCanUndo(h.past.length > 0);
-    setCanRedo(false);
+    h.at = joined ? now : 0;
+    count();
   };
-
-  const applyBody = (text: string, sel: number) => {
-    setBody(text);
+  const show = (e: Edit) => {
+    setBody(e.text);
     requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (!ta) return;
-      ta.focus();
-      ta.setSelectionRange(sel, sel);
-      ta.style.height = "auto";
-      ta.style.height = ta.scrollHeight + "px";
+      taRef.current?.focus({ preventScroll: true });
+      taRef.current?.setSelectionRange(e.start, e.end);
     });
   };
-
-  const undo = () => {
-    const h = historyRef.current;
-    if (!h.past.length) return;
-    const cur = { text: body, sel: textareaRef.current?.selectionStart ?? body.length };
-    const prev = h.past.pop()!;
-    h.future.push(cur);
-    lastHistPush.current = Date.now();
-    setCanUndo(h.past.length > 0);
-    setCanRedo(true);
-    applyBody(prev.text, prev.sel);
+  const travel = (from: "past" | "future", to: "past" | "future") => {
+    const h = history.current;
+    const next = h[from].pop();
+    if (!next) return;
+    const ta = taRef.current;
+    h[to].push({ text: body, start: ta?.selectionStart ?? body.length, end: ta?.selectionEnd ?? body.length });
+    h.at = 0;
+    count();
+    show(next);
   };
 
-  const redo = () => {
-    const h = historyRef.current;
-    if (!h.future.length) return;
-    const cur = { text: body, sel: textareaRef.current?.selectionStart ?? body.length };
-    const next = h.future.pop()!;
-    h.past.push(cur);
-    lastHistPush.current = Date.now();
-    setCanUndo(true);
-    setCanRedo(h.future.length > 0);
-    applyBody(next.text, next.sel);
+  // ---------- Área de escritura ----------
+  const textSize = Number(state.settings.textSize ?? "16");
+  const changeSize = (delta: number) => saveSetting.mutate({ key: "textSize", value: String(Math.min(70, Math.max(13, textSize + delta))) });
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    const fit = () => {
+      const y = window.scrollY;
+      ta.style.height = "auto";
+      ta.style.height = `${ta.scrollHeight}px`;
+      if (window.scrollY !== y) window.scrollTo(0, y);
+    };
+    fit();
+    void document.fonts?.ready.then(fit);
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [body, reading, textSize, state.settings.lineHeight, state.settings.font]);
+
+  const applyTool = (tool: Tool) => {
+    const ta = taRef.current;
+    if (!ta) return;
+    remember(false);
+    show(tool.apply({ text: body, start: ta.selectionStart, end: ta.selectionEnd }));
   };
 
-  const toggleTag = (tag: Tag) => {
-    const next = note.tagIds.includes(tag.id)
-      ? note.tagIds.filter((id) => id !== tag.id)
-      : [...note.tagIds, tag.id];
-    setNoteTags.mutate({ noteId: note.id, tagIds: next });
-  };
+  // ---------- Buscar ----------
+  const needle = fold(findText);
+  const matches = useMemo(() => {
+    if (!needle || reading) return [];
+    const hay = fold(body);
+    const out: number[] = [];
+    for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + needle.length)) out.push(i);
+    return out;
+  }, [body, needle, reading]);
+  const [readMatches, setReadMatches] = useState(0);
+  const total = reading ? readMatches : matches.length;
 
-  const runTagAction = (tag: Tag, action: Tag["actions"][number]) => {
-    if (action.type === "archivar") {
-      updateNote.mutate({ id: note.id, archived: true });
-      onBack();
-    } else if (action.type === "mover" && action.bundleId) {
-      updateNote.mutate({ id: note.id, bundleId: action.bundleId });
-      onBack();
-    } else if (action.type === "intercambiar" && action.tagId) {
-      const next = note.tagIds.filter((id) => id !== tag.id);
-      if (!next.includes(action.tagId)) next.push(action.tagId);
-      setNoteTags.mutate({ noteId: note.id, tagIds: next });
-    }
-  };
-
-  const reminderDateValue = note.reminderAt
-    ? new Date(note.reminderAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-    : "";
-
-  const quickReminder = (kind: "manana" | "manana-hora" | "semana") => {
-    const now = new Date();
-    const d = new Date(now);
-    if (kind === "manana") {
-      d.setDate(d.getDate() + 1);
-      d.setHours(9, 0, 0, 0);
-    } else if (kind === "manana-hora") {
-      d.setDate(d.getDate() + 1);
-    } else {
-      d.setDate(d.getDate() + 7);
-    }
-    updateNote.mutate({ id: note.id, reminderAt: d.getTime() });
-  };
-
-  const [newTagName, setNewTagName] = useState("");
-  const [newTagError, setNewTagError] = useState("");
-  const [attachUrl, setAttachUrl] = useState("");
-  const [attachError, setAttachError] = useState("");
-  const [attachKind, setAttachKind] = useState<"imagen" | "enlace">("imagen");
-  const [templateName, setTemplateName] = useState(note.title || "Plantilla");
-
-  // Sube una imagen del dispositivo: se reduce a un máximo de 1280 px y se
-  // guarda como datos dentro de la nota (esta edición vive en el dispositivo).
-  const attachImageFile = async (file: File) => {
-    setAttachError("");
-    try {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
-      const w = Math.max(1, Math.round(bitmap.width * scale));
-      const h = Math.max(1, Math.round(bitmap.height * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("no-canvas");
-      ctx.drawImage(bitmap, 0, 0, w, h);
-      let dataUrl = "";
-      for (const q of [0.82, 0.68, 0.52]) {
-        dataUrl = canvas.toDataURL("image/jpeg", q);
-        if (dataUrl.length <= 1_100_000) break;
+  const html = useMemo(() => (reading ? renderMarkdown(body, true) : ""), [reading, body]);
+  useEffect(() => {
+    const el = readRef.current;
+    if (!el) return;
+    el.innerHTML = html;
+    if (!needle || !findOpen) return setReadMatches(0);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode()) texts.push(walker.currentNode as Text);
+    let n = 0;
+    for (const start of texts) {
+      let node = start;
+      for (let i = fold(node.data).indexOf(needle); i !== -1; i = fold(node.data).indexOf(needle)) {
+        const hit = node.splitText(i);
+        node = hit.splitText(needle.length);
+        const mark = document.createElement("mark");
+        hit.replaceWith(mark);
+        mark.appendChild(hit);
+        n++;
       }
-      if (dataUrl.length > 1_100_000) {
-        setAttachError("Esa imagen es demasiado grande incluso reducida. Prueba con una captura o una foto más ligera.");
-        return;
-      }
-      addAttachment.mutate({ noteId: note.id, url: dataUrl, kind: "imagen" });
-    } catch {
-      setAttachError("No se pudo leer esa imagen del dispositivo.");
     }
+    setReadMatches(n);
+  }, [html, needle, findOpen]);
+
+  const jump = (dir: 1 | -1) => {
+    if (total === 0) return;
+    const i = findIndex < 0 ? (dir === 1 ? 0 : total - 1) : (findIndex + dir + total) % total;
+    setFindIndex(i);
+    if (reading) {
+      const marks = readRef.current?.querySelectorAll<HTMLElement>("mark") ?? [];
+      marks.forEach((m, k) => (k === i ? m.setAttribute("data-now", "") : m.removeAttribute("data-now")));
+      marks[i]?.scrollIntoView({ block: "center" });
+      return;
+    }
+    const ta = taRef.current;
+    const pos = matches[i];
+    if (!ta || pos == null) return;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(pos, pos + needle.length);
+    window.scrollTo({ top: ta.getBoundingClientRect().top + window.scrollY + caretTop(ta, pos) - window.innerHeight / 3 });
   };
+
+  const tickBox = (line: number, done: boolean) => {
+    const rows = body.split("\n");
+    rows[line] = (rows[line] ?? "").replace(/^(\s*[-*]\s+\[)[ xX](\])/, `$1${done ? "x" : " "}$2`);
+    remember(false);
+    setBody(rows.join("\n"));
+  };
+  const tickRef = useRef(tickBox);
+  tickRef.current = tickBox;
+  // El texto leído no lo pinta React, así que su cambio se oye directo.
+  useEffect(() => {
+    const el = readRef.current;
+    if (!el) return;
+    const onChange = (e: Event) => {
+      const box = e.target as HTMLInputElement;
+      if (box.dataset.line != null) tickRef.current(Number(box.dataset.line), box.checked);
+    };
+    el.addEventListener("change", onChange);
+    return () => el.removeEventListener("change", onChange);
+  }, [reading]);
+
+  // ---------- Etiquetas y acciones ----------
+  const tags = useMemo(() => state.tags.filter((t) => t.bundleId === bundle.id || t.bundleId === null), [state.tags, bundle.id]);
+  const noteTags = tags.filter((t) => note.tagIds.includes(t.id));
+  const setCompleted = (completed: boolean) =>
+    updateNote.mutate({ id: note.id, completed }, { onSuccess: (r) => { if (r.next) say(`Hecha. Vuelve el ${formatDateTime(new Date(r.next).toISOString())}.`); } });
+
+  const actionButtons = noteTags.flatMap((tag) =>
+    tag.actions.flatMap((a) => {
+      if (a.type === "archivar") {
+        if (note.archived) return [];
+        return [{ tag, label: "Archivar", run: () => leaveThen(() => updateNote.mutate({ id: note.id, archived: true }, { onSuccess: () => say("Nota archivada.", { undo: true }) })) }];
+      }
+      if (a.type === "mover") {
+        const target = state.bundles.find((b) => b.id === a.bundleId && b.id !== bundle.id);
+        if (!target) return [];
+        return [{ tag, label: `Mover a ${target.name}`, run: () => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: target.id }, { onSuccess: () => say(`Nota movida a «${target.name}».`, { undo: true }) })) }];
+      }
+      const other = tags.find((t) => t.id === a.tagId);
+      if (!other) return [];
+      return [{ tag, label: `Cambiar a ${other.name}`, run: () => setNoteTags.mutate({ noteId: note.id, tagIds: [...note.tagIds.filter((id) => id !== tag.id), other.id] }, { onSuccess: () => say(`Ahora es «${other.name}».`, { undo: true }) }) }];
+    }),
+  );
+  const tint = bundle.coloredNotes && note.color ? ({ "--tint": note.color } as CSSProperties) : undefined;
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-24">
-      <div className="sticky top-0 z-20 -mx-4 px-4 pt-2 pb-1.5" style={{ background: "var(--bg)" }}>
-        <div className="flex items-center gap-1">
-          <button type="button" onClick={onBack} aria-label="Volver al bundle" className="flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
-            <ArrowLeft size={20} aria-hidden /> {bundle.name}
-          </button>
-          <span className="flex-1" />
-          {savedFlash ? (
-            <span className="flex items-center gap-1 text-xs font-bold" style={{ color: "var(--sage)" }}>
-              <Check size={14} aria-hidden /> Guardado
-            </span>
-          ) : null}
-          <button
-            type="button"
-            aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"}
-            aria-pressed={note.pinned}
-            onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })}
-            className="rounded-full p-2"
-            style={{ background: note.pinned ? "var(--accent-soft)" : "transparent", color: note.pinned ? "var(--accent)" : "var(--dim)" }}
-          >
-            <Pin size={20} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label={reading ? "Pasar a editar" : "Modo lectura"}
-            aria-pressed={reading}
-            onClick={() => setReading(!reading)}
-            className="rounded-full p-2"
-            style={{ background: reading ? "var(--accent-soft)" : "transparent", color: reading ? "var(--accent)" : "var(--dim)" }}
-          >
-            <BookOpen size={20} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Buscar en el texto"
-            onClick={() => setFindOpen(!findOpen)}
-            className="rounded-full p-2"
-            style={{ color: "var(--dim)" }}
-          >
-            <Search size={20} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Abrir la rueda de formatos"
-            onClick={() => setWheelOpen(true)}
-            className="rounded-full px-3 py-2 text-sm font-extrabold text-white"
-            style={{ background: "var(--accent)" }}
-          >
-            Rueda
-          </button>
-          <button
-            type="button"
-            aria-label="Más acciones de la nota"
-            onClick={() => setMenuOpen(true)}
-            className="rounded-full p-2"
-            style={{ color: "var(--dim)" }}
-          >
-            <MoreVertical size={20} aria-hidden />
-          </button>
-        </div>
-        <div className="mt-1 flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Deshacer"
-            title="Deshacer (Ctrl+Z)"
-            disabled={!canUndo}
-            onClick={undo}
-            className="rounded-full p-1.5 disabled:opacity-35"
-            style={{ color: "var(--dim)" }}
-          >
-            <Undo2 size={18} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Rehacer"
-            title="Rehacer (Ctrl+Shift+Z)"
-            disabled={!canRedo}
-            onClick={redo}
-            className="rounded-full p-1.5 disabled:opacity-35"
-            style={{ color: "var(--dim)" }}
-          >
-            <Redo2 size={18} aria-hidden />
-          </button>
-          <span className="mx-0.5 h-4 w-px" style={{ background: "var(--border)" }} aria-hidden />
-          <button
-            type="button"
-            aria-label={"Reducir tamaño del texto (ahora " + textSize + "px)"}
-            title="Texto más pequeño"
-            onClick={() => changeTextSize(-1)}
-            className="rounded-full px-2 py-1 text-xs font-extrabold"
-            style={{ color: "var(--dim)" }}
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            aria-label={"Ampliar tamaño del texto (ahora " + textSize + "px)"}
-            title="Texto más grande"
-            onClick={() => changeTextSize(1)}
-            className="rounded-full px-2 py-1 text-sm font-extrabold"
-            style={{ color: "var(--dim)" }}
-          >
-            A+
-          </button>
-          <span className="ml-1 text-[11px] font-bold" style={{ color: "var(--dim)" }}>
-            {textSize}px
+    <main className="page">
+      <div className="sticky top-0 z-20 -mx-4 px-4 pb-1 pt-1.5" style={{ background: "var(--bg)" }}>
+        <div className="flex items-center">
+          <BackButton label="Volver al bundle" onClick={onBack} />
+          <span className="tiny flex min-w-0 flex-1 items-center gap-1 font-bold" aria-live="polite" style={{ color: status.saved ? "var(--sage)" : "var(--danger)" }}>
+            {!status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
           </span>
+          <button type="button" aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"} aria-pressed={note.pinned} title={note.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })} className="icon-btn"><Pin size={20} aria-hidden /></button>
+          <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="icon-btn"><Search size={20} aria-hidden /></button>
+          <button type="button" aria-label="Abrir la rueda de formatos" title="Convertir a otro formato" onClick={() => setWheelOpen(true)} className="icon-btn"><Disc3 size={20} aria-hidden /></button>
+          <button type="button" aria-label="Más acciones de la nota" title="Más acciones" onClick={() => setMenuOpen(true)} className="icon-btn -mr-2.5"><MoreVertical size={20} aria-hidden /></button>
+        </div>
+        <div className="flex items-center gap-0.5">
+          {reading ? null : (
+            <>
+              <button type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" disabled={depth.past === 0} onClick={() => travel("past", "future")} className="icon-btn -ml-2.5"><Undo2 size={19} aria-hidden /></button>
+              <button type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Mayús+Z)" disabled={depth.future === 0} onClick={() => travel("future", "past")} className="icon-btn"><Redo2 size={19} aria-hidden /></button>
+            </>
+          )}
+          <button type="button" aria-label={`Reducir el texto, ahora ${textSize} píxeles`} disabled={textSize <= 13} onClick={() => changeSize(-1)} className={`icon-btn text-sm font-extrabold ${reading ? "-ml-2.5" : ""}`}>A−</button>
+          <span className="tiny dim w-6 text-center font-bold tabular-nums" aria-hidden>{textSize}</span>
+          <button type="button" aria-label={`Ampliar el texto, ahora ${textSize} píxeles`} disabled={textSize >= 70} onClick={() => changeSize(1)} className="icon-btn text-lg font-extrabold">A+</button>
+          <span className="flex-1" />
+          <button type="button" aria-label={reading ? "Pasar a editar" : "Modo lectura"} onClick={() => { if (!reading) flush(); setReading(!reading); setFindIndex(-1); }} className="btn btn-sm">
+            {reading ? <Pencil size={16} aria-hidden /> : <BookOpen size={16} aria-hidden />} {reading ? "Editar" : "Leer"}
+          </button>
         </div>
         {findOpen ? (
-          <div className="mt-2 flex items-center gap-2">
-            <input
-              aria-label="Texto a buscar en la nota"
-              value={findText}
-              onChange={(e) => {
-                setFindText(e.target.value);
-                setFindIndex(0);
-              }}
-              placeholder="Buscar en el texto"
-              className="flex-1 rounded-full px-4 py-2 text-sm"
-              style={inputStyle}
-            />
-            <span className="text-xs font-bold" style={{ color: "var(--dim)" }}>
-              {findText ? `${findMatches} resultado${findMatches === 1 ? "" : "s"}` : ""}
-            </span>
-            <button type="button" onClick={jumpToMatch} className="rounded-full px-3 py-2 text-sm font-bold" style={ghostBtn}>
-              Ir
-            </button>
-          </div>
+          <form className="flex items-center gap-1 pb-1 pt-1" onSubmit={(e) => { e.preventDefault(); jump(1); }}>
+            <input autoFocus aria-label="Texto a buscar en la nota" type="search" enterKeyHint="search" value={findText} onChange={(e) => { setFindText(e.target.value); setFindIndex(-1); }} placeholder="Buscar en esta nota" className="field min-w-0 flex-1" />
+            <span className="tiny dim min-w-14 px-1 text-center font-bold" aria-live="polite">{needle ? (total ? `${findIndex < 0 ? "" : `${findIndex + 1} de `}${total}` : "Nada") : ""}</span>
+            <button type="button" aria-label="Resultado anterior" disabled={total === 0} onClick={() => jump(-1)} className="icon-btn"><ChevronUp size={20} aria-hidden /></button>
+            <button type="submit" aria-label="Resultado siguiente" disabled={total === 0} className="icon-btn"><ChevronDown size={20} aria-hidden /></button>
+          </form>
         ) : null}
       </div>
 
       {reading ? (
-        <article className="rounded-2xl p-4" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <h1 className="text-2xl font-extrabold">{title || "Sin título"}</h1>
-          <div
-            className="md-body mt-3"
-            dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }}
-          />
+        <article className={`card mt-2 p-4 ${tint ? "tinted" : ""}`} style={tint}>
+          <h1 className="title">{title || "Sin título"}</h1>
+<div ref={readRef} className="md-body mt-3" />
+          {body.trim() ? null : <p className="dim">Esta nota no tiene texto.</p>}
         </article>
       ) : (
-        <div
-          className="rounded-2xl px-1 py-2"
-          style={note.color && bundle.coloredNotes ? { background: note.color } : undefined}
-        >
+        <div className={tint ? "tinted mt-2 rounded-2xl px-3 py-2.5" : "mt-2"} style={tint}>
           <label className="sr-only" htmlFor="note-title">Título de la nota</label>
           <input
             id="note-title"
-            {...FIELDS.updateNote.title}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                taRef.current?.focus();
+              }
+            }}
+            enterKeyHint="next"
             placeholder="Título"
-            className="w-full bg-transparent text-2xl font-extrabold outline-none"
+            autoFocus={bornEmpty.current && !note.title}
+            className="bare title"
           />
-          <div className="mt-3 flex gap-1 overflow-x-auto pb-1" role="toolbar" aria-label="Barra de formato">
-            {TOOLBAR.map((action) => (
-              <button
-                key={action.label}
-                type="button"
-                aria-label={action.label}
-                title={action.label}
-                onClick={() => applyToolbar(action)}
-                className="flex shrink-0 items-center justify-center rounded-lg p-2"
-                style={{ background: "var(--surface-alt)", color: "var(--text)" }}
-              >
-                {action.icon}
-              </button>
+          <div className="scroll-x -mx-4 mt-1.5 flex gap-1 px-4" role="toolbar" aria-label="Barra de formato">
+            {TOOLS.map((t) => (
+              // Sin quitarle el foco al texto: el teclado del teléfono no se cierra.
+              <button key={t.label} type="button" aria-label={t.label} title={t.label} onPointerDown={(e) => e.preventDefault()} onClick={() => applyTool(t)} className="icon-btn" style={{ background: tint ? "transparent" : "var(--surface-alt)", color: "var(--text)" }}>{t.icon}</button>
             ))}
           </div>
           <label className="sr-only" htmlFor="note-body">Cuerpo de la nota</label>
           <textarea
             id="note-body"
-            ref={textareaRef}
+            ref={taRef}
             value={body}
             onChange={(e) => {
-              const ta = e.target;
-              pushHistory(body, ta.selectionStart);
-              setBody(ta.value);
-              ta.style.height = "auto";
-              ta.style.height = ta.scrollHeight + "px";
+              remember(true);
+              setBody(e.target.value);
             }}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-                const k = e.key.toLowerCase();
-                if (k === "z" && !e.shiftKey) {
-                  e.preventDefault();
-                  undo();
-                } else if (k === "y" || (k === "z" && e.shiftKey)) {
-                  e.preventDefault();
-                  redo();
-                }
+              if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+              const k = e.key.toLowerCase();
+              if (k === "z" || k === "y") {
+                e.preventDefault();
+                if (k === "y" || e.shiftKey) travel("future", "past");
+                else travel("past", "future");
               }
             }}
-            placeholder="Escribe aquí. Puedes usar negritas con **así**, listas y casillas."
-            className="md-body mt-2 min-h-[30vh] w-full resize-none bg-transparent outline-none"
-            style={{ fontSize: "var(--note-size, 16px)" }}
+            placeholder="Escribe aquí"
+            className="bare md-body mt-2.5 block min-h-[34vh] resize-none overflow-hidden"
           />
         </div>
       )}
 
-      {/* Tag action buttons */}
-      {noteTags.some((t) => t.actions.length > 0) ? (
-        <div className="mt-4 space-y-2">
-          {noteTags
-            .filter((t) => t.actions.length > 0)
-            .map((tag) => (
-              <div key={tag.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-extrabold" style={{ color: tag.color }}>
-                  {tag.name}:
-                </span>
-                {tag.actions.map((action, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => runTagAction(tag, action)}
-                    className="rounded-full px-3 py-1.5 text-xs font-bold"
-                    style={{ background: tag.color, color: "#fff" }}
-                  >
-                    {action.type === "archivar"
-                      ? "Archivar"
-                      : action.type === "mover"
-                        ? `Mover a ${state.bundles.find((b) => b.id === action.bundleId)?.name ?? "otro bundle"}`
-                        : `Cambiar a ${applicableTags.find((t) => t.id === action.tagId)?.name ?? "otra etiqueta"}`}
-                  </button>
-                ))}
-              </div>
-            ))}
+      {actionButtons.length > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Acciones de sus etiquetas">
+          {actionButtons.map((b) => (
+            <button key={`${b.tag.id}-${b.label}`} type="button" onClick={b.run} className="btn btn-sm" style={tagStyle(b.tag.color)}><span className="dot" aria-hidden /> {b.label}</button>
+          ))}
         </div>
       ) : null}
 
-      {/* Tags */}
-      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-        <h2 className="flex items-center gap-2 text-sm font-extrabold">
-          <TagIcon size={16} aria-hidden /> Etiquetas
-        </h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {applicableTags.map((tag) => {
-            const active = note.tagIds.includes(tag.id);
-            return (
-              <button
-                key={tag.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => toggleTag(tag)}
-                className="rounded-full px-3 py-1.5 text-sm font-bold"
-                style={{
-                  background: active ? tag.color : "var(--surface-alt)",
-                  color: active ? "#fff" : "var(--text)",
-                  border: "1px solid var(--border)",
-                }}
-              >
-                {tag.name}
-                {tag.isTask ? " ✓" : ""}
-                {tag.bundleId === null ? " · global" : ""}
-              </button>
-            );
-          })}
-          {applicableTags.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--dim)" }}>
-              Este bundle aún no tiene etiquetas. Crea la primera aquí o desde los ajustes del bundle.
-            </p>
-          ) : null}
-        </div>
-        <form
-          className="mt-3 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newTagName.trim()) {
-              setNewTagError("Escribe un nombre para la etiqueta.");
-              return;
-            }
-            setNewTagError("");
-            createTag.mutate(
-              { bundleId: bundle.id, name: newTagName.trim(), color: "#5f7a5a", isTask: false },
-              { onSuccess: () => setNewTagName("") },
-            );
-          }}
-        >
-          <label className="sr-only" htmlFor="new-tag">Nombre de la etiqueta nueva</label>
-          <input
-            id="new-tag"
-            {...FIELDS.createTag.name}
-            value={newTagName}
-            onChange={(e) => setNewTagName(e.target.value)}
-            placeholder="Etiqueta nueva"
-            className="flex-1 rounded-full px-4 py-2 text-sm"
-            style={inputStyle}
-          />
-          <button type="submit" className="rounded-full px-4 py-2 text-sm font-bold" style={ghostBtn}>
-            Crear
-          </button>
-        </form>
-        {newTagError ? (
-          <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-            {newTagError}
-          </p>
-        ) : null}
-        {(hasTaskTag || note.completed) ? (
-          <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
-            <input
-              type="checkbox"
-              checked={note.completed}
-              onChange={(e) => updateNote.mutate({ id: note.id, completed: e.target.checked })}
-              className="h-5 w-5 accent-[#5f7a5a]"
-            />
-            Marcar como completa
-          </label>
-        ) : null}
-      </section>
-
-      {/* Reminder */}
-      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-        <h2 className="flex items-center gap-2 text-sm font-extrabold">
-          <Bell size={16} aria-hidden /> Recordatorio
-        </h2>
-        {note.reminderAt ? (
-          <p className="mt-2 flex items-center gap-2 text-sm font-bold" style={{ color: isOverdue(note) ? "var(--danger)" : "var(--text)" }}>
-            <AlarmClock size={16} aria-hidden />
-            {reminderLabel(note)}
-            {isOverdue(note) ? " · vencido" : ""}
-            {note.reminderPersistent ? " · permanente" : ""}
-          </p>
-        ) : (
-          <p className="mt-2 text-sm" style={{ color: "var(--dim)" }}>
-            Sin recordatorio. Los avisos se ven dentro de la app, en la pestaña Avisos.
-          </p>
-        )}
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => quickReminder("manana")} className="flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
-            Mañana
-          </button>
-          <button type="button" onClick={() => quickReminder("manana-hora")} className="flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
-            Mañana a esta hora
-          </button>
-          <button type="button" onClick={() => quickReminder("semana")} className="col-span-2 flex min-h-[2.5rem] items-center justify-center whitespace-nowrap rounded-2xl px-2 text-[13px] font-bold" style={ghostBtn}>
-            La semana que viene
-          </button>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3">
-          <span className="flex items-center gap-2">
-            <label className="text-sm font-semibold" htmlFor="reminder-at">Fecha y hora</label>
-            <input
-              id="reminder-at"
-              type="datetime-local"
-              value={reminderDateValue}
-              onChange={(e) => {
-                const v = e.target.value;
-                updateNote.mutate({ id: note.id, reminderAt: v ? new Date(v).getTime() : null });
-              }}
-              className="rounded-lg px-2 py-1.5 text-sm"
-              style={inputStyle}
-            />
-          </span>
-          <span className="flex items-center gap-2">
-            <label className="text-sm font-semibold" htmlFor="reminder-repeat">Repetir</label>
-            <select
-              id="reminder-repeat"
-              value={note.reminderRepeat}
-              onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })}
-              className="rounded-lg px-2 py-1.5 text-sm"
-              style={inputStyle}
-            >
-              <option value="ninguna">Ninguna</option>
-              <option value="diaria">Diaria</option>
-              <option value="semanal">Semanal</option>
-              <option value="mensual">Mensual</option>
-              <option value="anual">Anual</option>
-            </select>
-          </span>
-        </div>
-        <Toggle
-          label="Recordatorio permanente"
-          hint="Se queda destacado en Avisos hasta que completes la nota."
-          checked={note.reminderPersistent}
-          onChange={(v) => updateNote.mutate({ id: note.id, reminderPersistent: v })}
-        />
-        {note.reminderAt ? (
-          <button
-            type="button"
-            onClick={() => updateNote.mutate({ id: note.id, reminderAt: null })}
-            className="mt-3 rounded-full px-4 py-2 text-sm font-bold"
-            style={{ background: "color-mix(in srgb, var(--danger) 14%, transparent)", color: "var(--danger)" }}
-          >
-            Quitar recordatorio
-          </button>
-        ) : null}
-      </section>
-
-      {/* Attachments */}
-      <section className="mt-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-        <h2 className="flex items-center gap-2 text-sm font-extrabold">
-          <ImagePlus size={16} aria-hidden /> Adjuntos
-        </h2>
-        <div className="mt-3">
-          <label
-            htmlFor="attach-file"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold"
-            style={ghostBtn}
-          >
-            <ImagePlus size={15} aria-hidden /> Subir una imagen del dispositivo
-          </label>
-          <input
-            id="attach-file"
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void attachImageFile(file);
-            }}
-          />
-          <p className="mt-1.5 text-xs" style={{ color: "var(--dim)" }}>
-            La imagen se reduce y se guarda dentro de la nota, en este dispositivo.
-          </p>
-        </div>
-        <div className="mt-3 space-y-3">
-          {note.attachments.map((att) =>
-            att.kind === "imagen" ? (
-              <figure key={att.id} className="overflow-hidden rounded-2xl" style={{ border: "1px solid var(--border)" }}>
-                <img src={att.url} alt={`Adjunto de la nota ${title || ""}`} className="w-full" loading="lazy" />
-                <figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-xs" style={{ color: "var(--dim)" }}>
-                  <span className="break-all">{att.url.startsWith("data:") ? "Imagen guardada en la nota" : att.url}</span>
-                  <button type="button" aria-label="Quitar adjunto" onClick={() => deleteAttachment.mutate({ id: att.id })} className="font-bold" style={{ color: "var(--danger)" }}>
-                    Quitar
-                  </button>
-                </figcaption>
-              </figure>
-            ) : (
-              <div key={att.id} className="flex items-center gap-2 rounded-2xl px-3 py-2" style={{ border: "1px solid var(--border)" }}>
-                <Link2 size={16} aria-hidden style={{ color: "var(--accent)" }} />
-                <a href={att.url} target="_blank" rel="noreferrer" className="flex-1 break-all text-sm font-semibold" style={{ color: "var(--accent)" }}>
-                  {att.url}
-                </a>
-                <button type="button" aria-label="Quitar adjunto" onClick={() => deleteAttachment.mutate({ id: att.id })} className="text-xs font-bold" style={{ color: "var(--danger)" }}>
-                  Quitar
-                </button>
-              </div>
-            ),
-          )}
-        </div>
-        <form
-          className="mt-3 flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!attachUrl.trim()) {
-              setAttachError("Pega primero la dirección (URL) del adjunto.");
-              return;
-            }
-            setAttachError("");
-            addAttachment.mutate(
-              { noteId: note.id, url: attachUrl.trim(), kind: attachKind },
-              { onSuccess: () => setAttachUrl("") },
-            );
-          }}
-        >
-          <label className="sr-only" htmlFor="attach-url">Dirección del adjunto</label>
-          <input
-            id="attach-url"
-            {...FIELDS.addAttachment.url}
-            value={attachUrl}
-            onChange={(e) => setAttachUrl(e.target.value)}
-            placeholder="https://"
-            className="min-w-40 flex-1 rounded-full px-4 py-2 text-sm"
-            style={inputStyle}
-          />
-          <label className="sr-only" htmlFor="attach-kind">Tipo de adjunto</label>
-          <select
-            id="attach-kind"
-            value={attachKind}
-            onChange={(e) => setAttachKind(e.target.value as "imagen" | "enlace")}
-            className="rounded-full px-3 py-2 text-sm"
-            style={inputStyle}
-          >
-            <option value="imagen">Imagen</option>
-            <option value="enlace">Enlace</option>
-          </select>
-          <button type="submit" className="rounded-full px-4 py-2 text-sm font-bold text-white" style={primaryBtn}>
-            Añadir
-          </button>
-        </form>
-        {attachError ? (
-          <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-            {attachError}
-          </p>
-        ) : null}
-        <p
-          className="mt-4 pt-3 text-center text-xs"
-          style={{ color: "var(--dim)", borderTop: "1px solid var(--border)" }}
-        >
-          Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}
-        </p>
-      </section>
+      <TagSection bundle={bundle} tags={tags} note={note} onCompleted={setCompleted} task={noteTags.some((t) => t.isTask) || note.completed} />
+      <ReminderSection note={note} />
+      <AttachmentSection note={note} />
+      <p className="tiny dim mt-4 text-center">Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}</p>
 
       {menuOpen ? (
-        <Sheet title="Acciones de la nota" icon={<FileText size={20} aria-hidden />} onClose={() => setMenuOpen(false)}>
-          <div className="space-y-1">
-            <MenuRow icon={<Copy size={18} aria-hidden />} label="Duplicar nota" onClick={() => { duplicateNote.mutate({ id: note.id, targetBundleId: null }); setMenuOpen(false); }} />
-            <MenuRow icon={<FolderInput size={18} aria-hidden />} label="Mover o copiar a otro bundle" onClick={() => { setMenuOpen(false); setMoveOpen(true); }} />
-            <MenuRow icon={<LayoutTemplate size={18} aria-hidden />} label="Guardar como plantilla" onClick={() => { setMenuOpen(false); setTemplateOpen(true); }} />
-            <MenuRow icon={<Archive size={18} aria-hidden />} label={note.archived ? "Desarchivar" : "Archivar"} onClick={() => { updateNote.mutate({ id: note.id, archived: !note.archived }); setMenuOpen(false); onBack(); }} />
-            {bundle.coloredNotes ? (
-              <div className="px-2 py-2">
-                <span className="flex items-center gap-2 text-sm font-semibold"><Palette size={18} aria-hidden /> Color de la nota</span>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" aria-label="Sin color" onClick={() => updateNote.mutate({ id: note.id, color: null })} className="h-9 w-9 rounded-full" style={{ background: "var(--surface)", border: "2px solid var(--border)" }}>
-                    <X size={16} className="mx-auto" aria-hidden />
-                  </button>
-                  {NOTE_COLORS.map((c) => (
-                    <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => updateNote.mutate({ id: note.id, color: c })} className="h-9 w-9 rounded-full" style={{ background: c, border: "1px solid var(--border)" }} />
-                  ))}
-                </div>
+        <Sheet title={title || "Sin título"} onClose={() => setMenuOpen(false)}>
+          <MenuRow icon={<Copy size={19} aria-hidden />} label="Duplicar nota" onClick={() => { flush(); duplicateNote.mutate({ id: note.id }, { onSuccess: (r) => say("Nota duplicada.", { action: { label: "Ver copia", run: () => go({ name: "note", bundleId: bundle.id, noteId: r.id }) } }) }); setMenuOpen(false); }} />
+          <MenuRow icon={<FolderInput size={19} aria-hidden />} label="Mover o copiar a otro bundle" onClick={() => { setMenuOpen(false); setMoveOpen(true); }} />
+          <MenuRow icon={<LayoutTemplate size={19} aria-hidden />} label="Guardar como plantilla" onClick={() => { setMenuOpen(false); setTemplateOpen(true); }} />
+          <MenuRow icon={note.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />} label={note.archived ? "Desarchivar" : "Archivar"} onClick={() => { const was = note.archived; leaveThen(() => updateNote.mutate({ id: note.id, archived: !was }, { onSuccess: () => say(was ? "Nota de vuelta en el bundle." : "Nota archivada.", { undo: true }) })); }} />
+          <MenuRow icon={<Trash2 size={19} aria-hidden />} label="A la papelera" danger onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, trashed: true }, { onSuccess: () => say("Nota en la papelera.", { undo: true }) }))} />
+          {bundle.coloredNotes ? (
+            <div className="mt-3">
+              <span className="label">Color de la nota</span>
+              <div className="grid grid-cols-8 gap-2" role="radiogroup" aria-label="Color de la nota">
+                <button type="button" role="radio" aria-checked={!note.color} aria-label="Sin color" onClick={() => updateNote.mutate({ id: note.id, color: null })} className="flex h-10 items-center justify-center rounded-xl border" style={{ borderColor: note.color ? "var(--border)" : "var(--text)" }}><X size={17} aria-hidden /></button>
+                {NOTE_COLORS.map((c, i) => (
+                  <button key={c} type="button" role="radio" aria-checked={note.color === c} aria-label={`Color ${["miel", "durazno", "pasto", "menta", "cielo", "lila", "rosa"][i] ?? c}`} onClick={() => updateNote.mutate({ id: note.id, color: c })} className="h-10 rounded-xl border-2" style={{ background: c, borderColor: note.color === c ? "var(--text)" : "transparent" }} />
+                ))}
               </div>
-            ) : null}
-            <MenuRow icon={<Trash2 size={18} aria-hidden />} label="Mover a la papelera" danger onClick={() => { setMenuOpen(false); setConfirmTrash(true); }} />
-          </div>
+            </div>
+          ) : null}
         </Sheet>
       ) : null}
 
       {moveOpen ? (
-        <Sheet title="Mover o copiar" icon={<FolderInput size={20} aria-hidden />} onClose={() => setMoveOpen(false)}>
-          <p className="mb-3 text-sm" style={{ color: "var(--dim)" }}>
-            Elige el bundle de destino.
-          </p>
-          <div className="space-y-2">
-            {state.bundles
-              .filter((b) => !b.archived)
-              .map((b) => (
-                <div key={b.id} className="flex items-center gap-2 rounded-2xl px-3 py-2" style={{ border: "1px solid var(--border)" }}>
-                  <span className="h-3 w-3 rounded-full" style={{ background: b.color }} />
-                  <span className="flex-1 font-bold">{b.name}</span>
-                  <button
-                    type="button"
-                    disabled={b.id === bundle.id}
-                    onClick={() => { updateNote.mutate({ id: note.id, bundleId: b.id }); setMoveOpen(false); onBack(); }}
-                    className="rounded-full px-3 py-1.5 text-xs font-bold disabled:opacity-40"
-                    style={ghostBtn}
-                  >
-                    Mover
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { duplicateNote.mutate({ id: note.id, targetBundleId: b.id }); setMoveOpen(false); }}
-                    className="rounded-full px-3 py-1.5 text-xs font-bold"
-                    style={ghostBtn}
-                  >
-                    Copiar
-                  </button>
-                </div>
-              ))}
+        <Sheet title="Mover o copiar a otro bundle" icon={<FolderInput size={21} aria-hidden />} onClose={() => setMoveOpen(false)}>
+          <p className="small dim mb-3">Al cambiar de bundle solo viajan las etiquetas globales.</p>
+          <div className="card list">
+            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).map((b) => (
+              <div key={b.id} className="flex items-center gap-2 py-1.5 pl-3 pr-1.5" style={tagStyle(b.color)}>
+                <span className="dot" aria-hidden />
+                <span className="min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
+                <button type="button" aria-label={`Mover a ${b.name}`} onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: b.id }, { onSuccess: () => say(`Nota movida a «${b.name}».`, { undo: true }) }))} className="btn btn-sm">Mover</button>
+                <button type="button" aria-label={`Copiar a ${b.name}`} onClick={() => { flush(); duplicateNote.mutate({ id: note.id, targetBundleId: b.id }, { onSuccess: () => say(`Copia guardada en «${b.name}».`, { undo: true }) }); setMoveOpen(false); }} className="btn btn-sm">Copiar</button>
+              </div>
+            ))}
+            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).length === 0 ? <p className="small dim p-3.5">No hay otro bundle. Crea uno en la portada.</p> : null}
           </div>
         </Sheet>
       ) : null}
 
       {templateOpen ? (
-        <Sheet title="Guardar como plantilla" icon={<LayoutTemplate size={20} aria-hidden />} onClose={() => setTemplateOpen(false)}>
-          <p className="text-sm" style={{ color: "var(--dim)" }}>
-            Se guardará una plantilla de bundle con esta nota, para crear bundles nuevos a partir de ella.
-          </p>
-          <label className="mt-4 block text-sm font-bold" htmlFor="tpl-name">Nombre de la plantilla</label>
-          <input
-            id="tpl-name"
-            {...FIELDS.createTemplateFromNote.name}
-            value={templateName}
-            onChange={(e) => setTemplateName(e.target.value)}
-            className="mt-1 w-full rounded-xl px-3 py-2"
-            style={inputStyle}
-          />
-          <button
-            type="button"
-            disabled={!templateName.trim()}
-            onClick={() => {
-              createTemplateFromNote.mutate(
-                { noteId: note.id, name: templateName.trim() },
-                { onSuccess: () => setTemplateOpen(false) },
-              );
-            }}
-            className="mt-4 w-full rounded-full px-4 py-2.5 font-bold text-white disabled:opacity-40"
-            style={primaryBtn}
-          >
-            Guardar plantilla
-          </button>
-        </Sheet>
-      ) : null}
-
-      {confirmTrash ? (
-        <Confirm
-          title="Mover a la papelera"
-          message="La nota irá a la papelera. Podrás restaurarla o borrarla para siempre desde Ajustes, Papelera."
-          confirmLabel="A la papelera"
-          icon={<Trash2 size={20} aria-hidden />}
-          onCancel={() => setConfirmTrash(false)}
-          onConfirm={() => {
-            updateNote.mutate({ id: note.id, trashed: true });
-            setConfirmTrash(false);
-            onBack();
+        <TemplateSheet
+          initial={title || "Plantilla"}
+          onClose={() => setTemplateOpen(false)}
+          onSave={(name) => {
+            flush();
+            createTemplateFromNote.mutate({ noteId: note.id, name }, { onSuccess: () => { setTemplateOpen(false); say("Plantilla guardada. Está en Ajustes."); } });
           }}
         />
       ) : null}
-
-      {wheelOpen ? (
-        <Wheel
-          title={title || "Sin título"}
-          subtitle={bundle.name}
-          options={NOTE_WHEEL_OPTIONS}
-          onClose={() => setWheelOpen(false)}
-          onSelect={(key) => {
-            void downloadSourceAs(noteSource({ ...note, title, body }), key);
-            setWheelOpen(false);
-          }}
-        />
-      ) : null}
-    </div>
+      {wheelOpen ? <Wheel title={title || "Sin título"} source={() => noteSource({ ...note, title, body })} onClose={() => setWheelOpen(false)} /> : null}
+    </main>
   );
 }
 
-function MenuRow({
-  icon,
-  label,
-  onClick,
-  danger,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-}) {
+function TemplateSheet({ initial, onClose, onSave }: { initial: string; onClose: () => void; onSave: (name: string) => void }) {
+  const [name, setName] = useState(initial);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left font-semibold"
-      style={{ color: danger ? "var(--danger)" : "var(--text)" }}
-    >
-      {icon}
-      <span className="flex-1">{label}</span>
-      <ChevronRight size={16} aria-hidden style={{ color: "var(--dim)" }} />
-    </button>
+    <Sheet title="Guardar como plantilla" icon={<LayoutTemplate size={21} aria-hidden />} onClose={onClose}>
+      <p className="small dim mb-4">Con ella creas, desde Ajustes, un bundle nuevo que ya trae esta nota.</p>
+      <Field label="Nombre de la plantilla">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} className="field" />}</Field>
+      <button type="button" disabled={!name.trim()} onClick={() => onSave(name.trim())} className="btn btn-main mt-4 w-full">Guardar plantilla</button>
+    </Sheet>
+  );
+}
+
+function TagSection({ bundle, tags, note, task, onCompleted }: { bundle: Bundle; tags: Tag[]; note: Note; task: boolean; onCompleted: (v: boolean) => void }) {
+  const setNoteTags = useMut(api.setNoteTags);
+  const createTag = useMut(api.createTag);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <section className="card mt-4 p-3.5">
+      <h2 className="section flex items-center gap-2"><TagIcon size={18} aria-hidden className="dim" /> Etiquetas</h2>
+      {tags.length > 0 ? (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {tags.map((t) => {
+            const on = note.tagIds.includes(t.id);
+            return (
+              <button key={t.id} type="button" aria-pressed={on} onClick={() => setNoteTags.mutate({ noteId: note.id, tagIds: on ? note.tagIds.filter((id) => id !== t.id) : [...note.tagIds, t.id] })} className="chip" style={tagStyle(t.color)}>
+                {on ? <Check size={15} aria-hidden /> : <span className="dot" aria-hidden />}{t.name}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {task ? <Toggle label="Nota completa" checked={note.completed} onChange={onCompleted} /> : null}
+      <form
+        className="mt-2.5 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const n = name.trim();
+          if (!n) return setError("Escribe un nombre para la etiqueta.");
+          const same = tags.find((t) => t.name.toLowerCase() === n.toLowerCase());
+          const put = (id: number) => { setName(""); setNoteTags.mutate({ noteId: note.id, tagIds: [...note.tagIds, id] }); };
+          setError("");
+          if (same) put(same.id);
+          else createTag.mutate({ bundleId: bundle.id, name: n, color: "#5f7a5a", isTask: false }, { onSuccess: (r) => put(r.id) });
+        }}
+      >
+        <input aria-label="Nombre de la etiqueta nueva" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Etiqueta nueva" className="field min-w-0 flex-1" />
+        <button type="submit" className="btn">Poner</button>
+      </form>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+    </section>
+  );
+}
+
+function ReminderSection({ note }: { note: Note }) {
+  const updateNote = useMut(api.updateNote);
+  const set = (reminderAt: number | null) => updateNote.mutate({ id: note.id, reminderAt });
+  const at = (days: number, hour?: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    if (hour != null) d.setHours(hour, 0, 0, 0);
+    else d.setSeconds(0, 0);
+    set(d.getTime());
+  };
+  const local = note.reminderAt ? new Date(note.reminderAt - new Date(note.reminderAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
+  const late = isOverdue(note);
+  return (
+    <section className="card mt-3 p-3.5">
+      <h2 className="section flex items-center gap-2"><Bell size={18} aria-hidden className="dim" /> Recordatorio</h2>
+      {note.reminderAt != null ? (
+        <p className="mt-2 flex items-center gap-2 font-bold" style={{ color: late ? "var(--danger)" : undefined }}>
+          <AlarmClock size={18} aria-hidden /> {reminderLabel(note)}{late ? " · vencido" : note.completed ? " · hecho" : ""}
+        </p>
+      ) : null}
+      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <button type="button" onClick={() => at(1, 9)} className="btn btn-sm">Mañana, 9:00</button>
+        <button type="button" onClick={() => at(1)} className="btn btn-sm">Mañana a esta hora</button>
+        <button type="button" onClick={() => at(7)} className="btn btn-sm col-span-2 sm:col-span-1">En una semana</button>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Fecha y hora">
+          {(id) => <input id={id} type="datetime-local" value={local} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : null)} className="field" />}
+        </Field>
+        <Field label="Repetir">
+          {(id) => (
+            <select id={id} value={note.reminderRepeat} disabled={note.reminderAt == null} onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })} className="field">
+              <option value="ninguna">No se repite</option>
+              <option value="diaria">Cada día</option>
+              <option value="semanal">Cada semana</option>
+              <option value="mensual">Cada mes</option>
+              <option value="anual">Cada año</option>
+            </select>
+          )}
+        </Field>
+      </div>
+      <div className="mt-1.5">
+        <Toggle label="Permanente" hint="Se queda arriba en Avisos, con fecha o sin ella, hasta que la marques hecha." checked={note.reminderPersistent} onChange={(v) => updateNote.mutate({ id: note.id, reminderPersistent: v, ...(v ? { completed: false } : {}) })} />
+      </div>
+      {note.reminderAt != null ? <button type="button" onClick={() => updateNote.mutate({ id: note.id, reminderAt: null, reminderRepeat: "ninguna" })} className="btn btn-sm btn-danger mt-1">Quitar recordatorio</button> : null}
+    </section>
+  );
+}
+
+function AttachmentSection({ note }: { note: Note }) {
+  const addAttachment = useMut(api.addAttachment);
+  const deleteAttachment = useMut(api.deleteAttachment);
+  const say = useSay();
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [broken, setBroken] = useState<number[]>([]);
+
+  // Sube una imagen del dispositivo: se reduce a un máximo de 1280 px y se
+  // guarda como datos dentro de la nota (esta edición vive en el dispositivo).
+  const attach = async (file: File) => {
+    setError("");
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no-canvas");
+      // El JPEG no guarda transparencia: sin este fondo, un logo sale en negro.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let data = "";
+      for (const q of [0.8, 0.66, 0.5, 0.36]) {
+        data = canvas.toDataURL("image/jpeg", q);
+        if (data.length <= 700_000) break;
+      }
+      const { used, limit } = storage.usage();
+      if (used + data.length > limit) {
+        return setError(`No cabe: la imagen ocupa ${Math.ceil(data.length / 10_000) / 100} MB y quedan ${Math.max(0, Math.floor((limit - used) / 10_000) / 100)} MB en Atlas.`);
+      }
+      addAttachment.mutate({ noteId: note.id, url: data, kind: "imagen" }, { onSuccess: () => say("Imagen guardada en la nota.") });
+    } catch {
+      setError("No se pudo leer esa imagen.");
+    }
+  };
+  const remove = (id: number) => deleteAttachment.mutate({ id }, { onSuccess: () => say("Adjunto quitado.", { undo: true }) });
+
+  return (
+    <section className="card mt-3 p-3.5">
+      <h2 className="section flex items-center gap-2"><Paperclip size={18} aria-hidden className="dim" /> Adjuntos{note.attachments.length > 0 ? <span className="tiny dim font-bold">{plural(note.attachments.length, "archivo")}</span> : null}</h2>
+      {note.attachments.length > 0 ? (
+        <div className="mt-2.5 space-y-2.5">
+          {note.attachments.map((a) => {
+            const web = /^https?:\/\//i.test(a.url);
+            const image = a.kind === "imagen" && !broken.includes(a.id) && (web || /^data:image\//.test(a.url));
+            return (
+              <div key={a.id} className="overflow-hidden rounded-xl border" style={{ borderColor: "var(--border)" }}>
+                {image ? <img src={a.url} alt="Imagen adjunta" className="max-h-96 w-full object-contain" loading="lazy" onError={() => setBroken((b) => [...b, a.id])} style={{ background: "var(--surface-alt)" }} /> : null}
+                <div className="flex items-center gap-2 pl-3 pr-0.5">
+                  {web ? (
+                    <a href={a.url} target="_blank" rel="noreferrer" className="small min-w-0 flex-1 break-all py-2.5 font-semibold underline" style={{ color: "var(--accent-text)" }}>{a.url}</a>
+                  ) : (
+                    <span className="small dim flex-1 py-2.5">{image ? "Guardada en la nota" : "Este adjunto no se puede abrir"}</span>
+                  )}
+                  <button type="button" aria-label="Quitar adjunto" onClick={() => remove(a.id)} className="icon-btn"><Trash2 size={18} aria-hidden /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <label htmlFor="attach-file" className="btn mt-2.5 w-full"><ImagePlus size={18} aria-hidden /> Añadir una imagen</label>
+      <input id="attach-file" type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void attach(file); }} />
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const raw = url.trim();
+          if (!raw) return setError("Pega primero la dirección.");
+          const full = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+          let ok = false;
+          try {
+            ok = /^https?:$/.test(new URL(full).protocol) && /\./.test(new URL(full).hostname);
+          } catch {
+            ok = false;
+          }
+          if (!ok) return setError("Eso no es una dirección web. Debe parecerse a https://sitio.com");
+          setError("");
+          const kind = /\.(png|jpe?g|gif|webp|avif|svg)(\?|#|$)/i.test(full) ? "imagen" : "enlace";
+          addAttachment.mutate({ noteId: note.id, url: full, kind }, { onSuccess: () => setUrl("") });
+        }}
+      >
+        <input aria-label="Dirección de un enlace o imagen" inputMode="url" value={url} onChange={(e) => { setUrl(e.target.value); setError(""); }} placeholder="O pega un enlace" className="field min-w-0 flex-1" />
+        <button type="submit" className="btn">Añadir</button>
+      </form>
+      {error ? <p className="error" role="alert">{error}</p> : null}
+    </section>
   );
 }

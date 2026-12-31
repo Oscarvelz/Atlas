@@ -1,287 +1,349 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-Baby, BookOpen, Briefcase, Camera, ChefHat, Clapperboard, Code, Dog,
-Dumbbell, Folder, Gamepad2, Gift, GraduationCap, Heart, Home, Leaf,
-Lightbulb, Music, NotebookPen, Plane, ShoppingCart, Star, Wallet, Wrench,
-FileQuestion, X, type LucideIcon,
+  createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft, Baby, BookOpen, Briefcase, Camera, ChefHat, Clapperboard, Code, Dog, Dumbbell, FileQuestion, Folder,
+  Gamepad2, Gift, GraduationCap, Heart, Home, Leaf, Lightbulb, Music, NotebookPen, Plane, ShoppingCart, Star, Wallet,
+  Wrench, X, type LucideIcon,
 } from "lucide-react";
+import { api, storage, type UndoPoint } from "./api";
+import { inkOn } from "./lib";
+import { useOverlay } from "./nav";
 
 export const BUNDLE_ICON_MAP: Record<string, LucideIcon> = {
-  NotebookPen, ChefHat, Clapperboard, BookOpen, Briefcase, Home, Heart,
-  Dumbbell, Music, ShoppingCart, Plane, Wallet, GraduationCap, Lightbulb,
-  Star, Folder, Camera, Code, Baby, Dog, Wrench, Leaf, Gamepad2, Gift,
+  NotebookPen, ChefHat, Clapperboard, BookOpen, Briefcase, Home, Heart, Dumbbell, Music, ShoppingCart, Plane, Wallet,
+  GraduationCap, Lightbulb, Star, Folder, Camera, Code, Baby, Dog, Wrench, Leaf, Gamepad2, Gift,
+};
+const ICON_NAMES: Record<string, string> = {
+  NotebookPen: "cuaderno", ChefHat: "cocina", Clapperboard: "cine", BookOpen: "libro", Briefcase: "trabajo",
+  Home: "casa", Heart: "corazón", Dumbbell: "ejercicio", Music: "música", ShoppingCart: "compras", Plane: "viaje",
+  Wallet: "cartera", GraduationCap: "estudio", Lightbulb: "idea", Star: "estrella", Folder: "carpeta",
+  Camera: "cámara", Code: "código", Baby: "bebé", Dog: "perro", Wrench: "herramienta", Leaf: "hoja",
+  Gamepad2: "juego", Gift: "regalo",
 };
 
-export function BundleIconView({
-  name,
-  size = 22,
-  color,
-}: {
-  name: string;
-  size?: number;
-  color?: string;
-}) {
+export function BundleIconView({ name, size = 22 }: { name: string; size?: number }) {
   const Icon = BUNDLE_ICON_MAP[name] ?? FileQuestion;
-  return <Icon size={size} color={color} aria-hidden />;
+  return <Icon size={size} aria-hidden />;
 }
 
+// ---------- Avisos breves ----------
+
+interface ToastData { id: number; text: string; undo?: UndoPoint; action?: { label: string; run: () => void }; sticky?: boolean }
+type Say = (text: string, opts?: { undo?: boolean; action?: ToastData["action"] }) => void;
+const ToastContext = createContext<Say>(() => {});
+export const useSay = () => useContext(ToastContext);
+
+export function ToastHost({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const queryClient = useQueryClient();
+  const seq = useRef(0);
+  const say = useCallback<Say>((text, opts = {}) => {
+    const undo = opts.undo ? (api.lastChange() ?? undefined) : undefined;
+    setToast({ id: ++seq.current, text, undo, action: opts.action });
+  }, []);
+  // Un «Deshacer» vale hasta el siguiente cambio: después borraría trabajo.
+  useEffect(() => storage.onChange(() => setToast((t) => (t?.undo ? null : t))), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.undo || toast.action ? 9000 : 4500);
+    return () => clearTimeout(t);
+  }, [toast]);
+  return (
+    <ToastContext.Provider value={say}>
+      {children}
+      <div className="toasts" role="status" aria-live="polite">
+        {toast ? (
+          <div key={toast.id} className="toast">
+            <span className="py-1.5">{toast.text}</span>
+            {toast.undo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const point = toast.undo!;
+                  void api.undo(point).then(({ ok }) => {
+                    void queryClient.invalidateQueries({ queryKey: ["state"] });
+                    say(ok ? "Deshecho." : "Ya hubo otro cambio; no se puede deshacer.");
+                  });
+                }}
+              >
+                Deshacer
+              </button>
+            ) : null}
+            {toast.action ? (
+              <button type="button" onClick={() => { setToast(null); toast.action!.run(); }}>
+                {toast.action.label}
+              </button>
+            ) : null}
+            <button type="button" aria-label="Cerrar aviso" className="flex items-center justify-center" onClick={() => setToast(null)}>
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+/**
+ * Un cambio de datos. El resultado llega aunque la ventana que lo pidió ya se
+ * haya cerrado, y cuando llega la pantalla ya enseña los datos nuevos.
+ */
 export function useMut<TArgs, TRes>(fn: (args: TArgs) => Promise<TRes>) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["state"] }),
-  });
+  const say = useSay();
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  return useMemo(
+    () => ({
+      mutate(args: TArgs, opts?: { onSuccess?: (result: TRes) => void }) {
+        fnRef.current(args).then(
+          async (result) => {
+            await queryClient.invalidateQueries({ queryKey: ["state"] });
+            opts?.onSuccess?.(result);
+          },
+          (e) => say(e instanceof Error ? e.message : "No se pudo completar la acción."),
+        );
+      },
+    }),
+    [queryClient, say],
+  );
 }
 
-export function Sheet({
-  title,
-  onClose,
-  children,
-  wide,
-  icon,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  wide?: boolean;
-  icon?: ReactNode;
+// ---------- Ventanas ----------
+
+const FOCUSABLE = 'button:not(:disabled),[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]';
+
+export function useDialog(onClose: () => void) {
+  useOverlay(onClose);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.focus({ preventScroll: true });
+    const html = document.documentElement;
+    const old = html.style.overflow;
+    html.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = old;
+      before?.focus?.({ preventScroll: true });
+    };
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab" || !ref.current) return;
+    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const first = items[0], last = items[items.length - 1];
+    if (!first || !last) return;
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  return { ref, onKeyDown };
+}
+
+export function Sheet({ title, onClose, children, wide, icon }: {
+  title: string; onClose: () => void; children: ReactNode; wide?: boolean; icon?: ReactNode;
 }) {
+  const { ref, onKeyDown } = useDialog(onClose);
   return (
-    <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/45 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
-    >
-      <div
-        className={`sheet-in max-h-[88vh] w-full overflow-y-auto rounded-t-2xl p-4 pb-6 sm:rounded-2xl ${wide ? "sm:max-w-2xl" : "sm:max-w-md"}`}
-        style={{ background: "var(--surface)", color: "var(--text)" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2.5 text-lg font-extrabold">
-            {icon ? (
-              <span
-                className="flex items-center justify-center rounded-full p-2"
-                style={{ background: "var(--surface-alt)", color: "var(--accent)" }}
-                aria-hidden
-              >
-                {icon}
-              </span>
-            ) : null}
-            {title}
-          </h2>
-          <button
-            type="button"
-            aria-label="Cerrar"
-            onClick={onClose}
-            className="flex items-center justify-center rounded-full p-1"
-            style={{ background: "var(--surface-alt)" }}
-          >
+    <div className="veil" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+      <div ref={ref} tabIndex={-1} onKeyDown={onKeyDown} className={`sheet ${wide ? "sheet-wide" : ""}`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 px-4 pb-3 pt-3.5">
+          {icon ? <span style={{ color: "var(--accent-text)" }}>{icon}</span> : null}
+          <h2 className="section min-w-0 flex-1" style={{ overflowWrap: "anywhere" }}>{title}</h2>
+          <button type="button" aria-label="Cerrar" onClick={onClose} className="icon-btn -mr-1.5">
             <X size={20} aria-hidden />
           </button>
         </div>
-        {children}
+        <div className="sheet-body">{children}</div>
       </div>
     </div>
   );
 }
 
-export function Confirm({
-  title,
-  message,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-  icon,
-}: {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  icon?: ReactNode;
+export function Confirm({ title, message, confirmLabel, onConfirm, onCancel }: {
+  title: string; message: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void;
 }) {
+  const { ref, onKeyDown } = useDialog(onCancel);
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-5"
-      role="alertdialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div
-        className="sheet-in w-full max-w-sm rounded-2xl p-5"
-        style={{ background: "var(--surface)", color: "var(--text)" }}
-      >
-        <h2 className="flex items-center gap-2.5 text-lg font-extrabold">
-          {icon ? (
-            <span
-              className="flex items-center justify-center rounded-full p-2"
-              style={{ background: "var(--surface-alt)", color: "var(--danger)" }}
-              aria-hidden
-            >
-              {icon}
-            </span>
-          ) : null}
-          {title}
-        </h2>
-        <p className="mt-2 text-sm" style={{ color: "var(--dim)" }}>
-          {message}
-        </p>
-        <div className="mt-5 flex gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex-1 rounded-full px-4 py-2 font-bold"
-            style={{ background: "var(--surface-alt)" }}
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="flex-1 rounded-full px-4 py-2 font-bold text-white"
-            style={{ background: "var(--danger)" }}
-          >
-            {confirmLabel}
-          </button>
+    <div className="veil" style={{ zIndex: 50, alignItems: "center", padding: "1.25rem" }} role="alertdialog" aria-modal="true" aria-label={title} onClick={onCancel}>
+      <div ref={ref} tabIndex={-1} onKeyDown={onKeyDown} className="sheet p-5" style={{ maxWidth: "24rem", borderRadius: 20 }} onClick={(e) => e.stopPropagation()}>
+        <h2 className="section" style={{ overflowWrap: "anywhere" }}>{title}</h2>
+        <p className="small dim mt-2">{message}</p>
+        <div className="mt-5 grid grid-cols-2 gap-2.5">
+          <button type="button" onClick={onCancel} className="btn">Cancelar</button>
+          <button type="button" onClick={onConfirm} className="btn btn-danger-full">{confirmLabel}</button>
         </div>
       </div>
     </div>
   );
 }
 
-export function ColorRow({
-  value,
-  onChange,
-  colors,
-  label,
-}: {
-  value: string;
-  onChange: (c: string) => void;
-  colors: string[];
-  label: string;
+export function MenuRow({ icon, label, onClick, danger, disabled }: {
+  icon: ReactNode; label: string; onClick: () => void; danger?: boolean; disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="row -mx-2 rounded-xl font-semibold disabled:opacity-40"
+      style={{ width: "calc(100% + 1rem)", padding: "0.5rem", color: danger ? "var(--danger)" : "var(--text)" }}
+    >
+      <span className={danger ? "" : "dim"}>{icon}</span>
+      {label}
+    </button>
+  );
+}
+
+// ---------- Controles ----------
+
+const COLOR_NAMES: Record<string, string> = {
+  "#b6491f": "terracota", "#c98a2d": "ocre", "#5f7a5a": "salvia", "#2f6f6a": "verde azulado", "#33658a": "azul",
+  "#7a5fa0": "violeta", "#a03d63": "granate", "#6b4f2e": "café", "#4a6741": "bosque", "#8a3324": "ladrillo",
+  "#546e7a": "pizarra", "#795548": "cacao",
+};
+
+export function ColorRow({ value, onChange, colors, label }: {
+  value: string; onChange: (c: string) => void; colors: string[]; label: string;
 }) {
   const [hex, setHex] = useState(value);
+  useEffect(() => setHex(value), [value]);
+  const valid = /^#[0-9a-fA-F]{6}$/.test(hex);
   return (
     <div>
-      <span className="mb-2 block text-sm font-bold">{label}</span>
-      <div className="flex flex-wrap items-center gap-2">
-        {colors.map((c) => (
-          <button
-            key={c}
-            type="button"
-            aria-label={`Color ${c}`}
-            onClick={() => {
-              onChange(c);
-              setHex(c);
-            }}
-            className="h-9 w-9 rounded-full"
-            style={{
-              background: c,
-              outline: value.toLowerCase() === c.toLowerCase() ? "3px solid var(--text)" : "2px solid var(--border)",
-              outlineOffset: 2,
-            }}
-          />
-        ))}
-        <label className="flex items-center gap-2 text-sm">
-          <span style={{ color: "var(--dim)" }}>Hex</span>
-          <input
-            aria-label="Código de color hexadecimal"
-            value={hex}
-            onChange={(e) => {
-              setHex(e.target.value);
-              if (/^#[0-9a-fA-F]{6}$/.test(e.target.value)) onChange(e.target.value);
-            }}
-            className="w-24 rounded-lg px-2 py-1"
-            style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}
-            placeholder="#b6491f"
-          />
-        </label>
+      <span className="label">{label}</span>
+      <div className="grid grid-cols-6 gap-2" role="radiogroup" aria-label={label}>
+        {colors.map((c) => {
+          const on = value.toLowerCase() === c.toLowerCase();
+          return (
+            <button key={c} type="button" role="radio" aria-checked={on} aria-label={`Color ${COLOR_NAMES[c] ?? c}`} onClick={() => onChange(c)} className="h-11 rounded-xl" style={{ background: c, boxShadow: on ? "0 0 0 2px var(--surface), 0 0 0 4.5px var(--text)" : "none" }} />
+          );
+        })}
+      </div>
+      <label className="mt-3 flex items-center gap-3 text-sm">
+        <span className="dim shrink-0">Otro color</span>
+        <input
+          aria-label="Código de color hexadecimal"
+          value={hex}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            setHex(v);
+            if (/^#[0-9a-fA-F]{6}$/.test(v)) onChange(v);
+          }}
+          className="field max-w-32"
+          placeholder="#b6491f"
+        />
+        {valid ? null : <span className="tiny" style={{ color: "var(--danger)" }}>Seis cifras, como #b6491f</span>}
+      </label>
+    </div>
+  );
+}
+
+export function IconGrid({ value, onChange, color }: { value: string; onChange: (icon: string) => void; color: string }) {
+  return (
+    <div>
+      <span className="label">Icono</span>
+      <div className="grid grid-cols-6 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="Icono">
+        {Object.keys(BUNDLE_ICON_MAP).map((name) => {
+          const on = value === name;
+          return (
+            <button key={name} type="button" role="radio" aria-checked={on} aria-label={`Icono ${ICON_NAMES[name] ?? name}`} onClick={() => onChange(name)} className="flex h-11 items-center justify-center rounded-xl" style={{ background: on ? color : "var(--surface-alt)", color: on ? inkOn(color) : "var(--text)" }}>
+              <BundleIconView name={name} size={20} />
+            </button>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export function IconGrid({
-  value,
-  onChange,
-  color,
-}: {
-  value: string;
-  onChange: (icon: string) => void;
-  color: string;
+export function Toggle({ label, checked, onChange, hint }: {
+  label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string;
 }) {
   return (
-    <div>
-      <span className="mb-2 block text-sm font-bold">Icono</span>
-      <div className="grid grid-cols-6 gap-2">
-        {Object.keys(BUNDLE_ICON_MAP).map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-label={`Icono ${name}`}
-            aria-pressed={value === name}
-            onClick={() => onChange(name)}
-            className="flex items-center justify-center rounded-xl py-2"
-            style={{
-              background: value === name ? color : "var(--surface-alt)",
-              color: value === name ? "#fff" : "var(--text)",
-            }}
-          >
-            <BundleIconView name={name} size={20} color={value === name ? "#fff" : undefined} />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function Toggle({
-  label,
-  checked,
-  onChange,
-  hint,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  hint?: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between gap-3 py-2">
-      <span>
-        <span className="block text-sm font-semibold">{label}</span>
-        {hint ? (
-          <span className="block text-xs" style={{ color: "var(--dim)" }}>
-            {hint}
-          </span>
-        ) : null}
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex min-h-12 w-full items-center justify-between gap-4 py-2 text-left">
+      <span className="min-w-0">
+        <span className="block text-[0.9375rem] font-semibold leading-snug">{label}</span>
+        {hint ? <span className="tiny dim mt-0.5 block">{hint}</span> : null}
       </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-6 w-6 shrink-0 accent-[var(--accent)]"
-      />
-    </label>
+      <span className="switch" aria-hidden />
+    </button>
   );
 }
 
-export const inputStyle: CSSProperties = {
-  background: "var(--surface-alt)",
-  border: "1px solid var(--border)",
-  color: "var(--text)",
-};
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T; options: { value: T; label: string; icon?: ReactNode; name?: string }[]; onChange: (v: T) => void; label: string;
+}) {
+  return (
+    <div className="segs" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} aria-label={o.name} title={o.name} onClick={() => onChange(o.value)} className="seg">
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-export const primaryBtn: CSSProperties = {
-  background: "var(--accent)",
-  color: "#fff",
-};
+export function Field({ label, error, children }: { label: string; error?: string; children: (id: string) => ReactNode }) {
+  const id = useId();
+  return (
+    <div>
+      <label className="label" htmlFor={id}>{label}</label>
+      {children(id)}
+      {error ? <p className="error" role="alert">{error}</p> : null}
+    </div>
+  );
+}
 
-export const ghostBtn: CSSProperties = {
-  background: "var(--surface-alt)",
-  color: "var(--text)",
-};
+export function BackButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="icon-btn -ml-2.5">
+      <ArrowLeft size={22} aria-hidden />
+    </button>
+  );
+}
+
+export const tagStyle = (color: string) => ({ "--t": color, "--t-ink": inkOn(color) }) as CSSProperties;
+
+// ---------- Cubierta ----------
+
+/** Curvas de nivel propias de cada bundle: el mismo número da el mismo mapa. */
+function contourPaths(seed: number): string[] {
+  let x = (seed * 2654435761) >>> 0 || 1;
+  const rnd = () => {
+    x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0;
+    return x / 4294967296;
+  };
+  const cx = 130 + rnd() * 90, cy = 20 + rnd() * 90;
+  const waves = [2, 3, 5].map((n) => ({ n, a: (0.2 * rnd() + 0.06) / Math.sqrt(n / 2), f: rnd() * 6.283 }));
+  const out: string[] = [];
+  for (let k = 1; k <= 11; k++) {
+    const r = 9 + k * 15;
+    const pts: string[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = (i / 60) * 2 * Math.PI;
+      const m = 1 + waves.reduce((s, q) => s + q.a * Math.sin(q.n * t + q.f + k * 0.07), 0);
+      pts.push(`${(cx + Math.cos(t) * r * m * 1.25).toFixed(1)} ${(cy + Math.sin(t) * r * m).toFixed(1)}`);
+    }
+    out.push(`M${pts.join("L")}Z`);
+  }
+  return out;
+}
+
+export function Contours({ seed }: { seed: number }) {
+  const paths = useMemo(() => contourPaths(seed), [seed]);
+  return (
+    <svg className="contours" viewBox="0 0 240 150" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+      {paths.map((d, i) => <path key={i} d={d} />)}
+    </svg>
+  );
+}
+
+export const coverStyle = (color: string) => ({ "--c": color, "--c-ink": inkOn(color) }) as CSSProperties;

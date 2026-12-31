@@ -1,0 +1,5 @@
+/* Nunito y Roboto Mono, licencia SIL Open Font License 1.1.
+   Viven aquí para que Atlas no llame a ningún servidor ajeno y funcione sin red. */
+@font-face{font-family:"Nunito";font-style:normal;font-weight:400 800;font-display:swap;src:url("nunito.woff2") format("woff2")}
+@font-face{font-family:"Nunito";font-style:italic;font-weight:400;font-display:swap;src:url("nunito-italica.woff2") format("woff2")}
+@font-face{font-family:"Roboto Mono";font-style:normal;font-weight:400 600;font-display:swap;src:url("roboto-mono.woff2") format("woff2")}

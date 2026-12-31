@@ -1,1057 +1,578 @@
-import { useMemo, useState } from "react";
-import { actionFields } from "./fields";
-import type { Actions } from "./api";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-Archive, ArrowLeft, ArrowDown, ArrowUp, Bell, Check, CircleDot, Copy, FileText, KanbanSquare,
-LayoutGrid, List, Rows3, MoreVertical, Pin, Plus, Settings2, Trash2,
-Layers, Save, Download,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, Copy, Disc3, Download, FileText, GripVertical, KanbanSquare, Layers,
+  LayoutGrid, List, ListOrdered, MoreVertical, Pin, PinOff, Plus, Rows3, Save, Settings2, Trash2,
 } from "lucide-react";
 import { api } from "./api";
+import { bundleSource, noteSource } from "./convert";
+import { excerpt } from "./docs";
+import { GroupSelect, deleteMessage } from "./Home";
+import { BUNDLE_COLORS, download, formatDateTime, isOverdue, plural, reminderLabel, slugify, type Bundle, type Note, type State, type Tag } from "./lib";
+import { go, up } from "./nav";
 import {
-formatDateTime, isOverdue, reminderLabel, stripMarkdown, type Bundle,
-type Note, type State,
-} from "./lib";
-import {
-BundleIconView, ColorRow, Confirm, IconGrid, Sheet, Toggle, ghostBtn,
-inputStyle, primaryBtn, useMut,
+  BackButton, BundleIconView, ColorRow, Confirm, Contours, Field, IconGrid, MenuRow, Segmented, Sheet, Toggle, coverStyle, tagStyle,
+  useMut, useSay,
 } from "./ui";
 import { TagManager } from "./Tags";
 import { Wheel } from "./Wheel";
-import {
-BUNDLE_WHEEL_OPTIONS, NOTE_WHEEL_OPTIONS, downloadBundleAs, downloadSourceAs,
-noteSource,
-} from "./convert";
-import { BUNDLE_COLORS } from "./lib";
-
-const FIELDS = actionFields<Actions>();
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
-  { value: "manual", label: "Manual" },
-  { value: "creacion-nuevo", label: "Creación: más nuevas" },
-  { value: "creacion-viejo", label: "Creación: más viejas" },
-  { value: "edicion-nuevo", label: "Edición: más recientes" },
-  { value: "edicion-viejo", label: "Edición: más antiguas" },
+  { value: "manual", label: "Orden manual" },
+  { value: "creacion-nuevo", label: "Creadas: nuevas primero" },
+  { value: "creacion-viejo", label: "Creadas: viejas primero" },
+  { value: "edicion-nuevo", label: "Editadas: recientes primero" },
+  { value: "edicion-viejo", label: "Editadas: antiguas primero" },
   { value: "alfabetico", label: "Alfabético A–Z" },
   { value: "alfabetico-inverso", label: "Alfabético Z–A" },
 ];
 
-export function sortNotes(notes: Note[], bundle: Bundle): Note[] {
-  const arr = notes.slice();
-  const byMode = (a: Note, b: Note): number => {
-    switch (bundle.sortMode) {
-      case "creacion-nuevo":
-        return b.createdAt.localeCompare(a.createdAt);
-      case "creacion-viejo":
-        return a.createdAt.localeCompare(b.createdAt);
-      case "edicion-nuevo":
-        return b.updatedAt.localeCompare(a.updatedAt);
-      case "edicion-viejo":
-        return a.updatedAt.localeCompare(b.updatedAt);
-      case "alfabetico":
-        return (a.title || a.body).localeCompare(b.title || b.body, "es");
-      case "alfabetico-inverso":
-        return (b.title || b.body).localeCompare(a.title || a.body, "es");
-      default:
-        return a.position - b.position || a.id - b.id;
-    }
-  };
-  arr.sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    if (bundle.remindersFirst) {
-      const ar = a.reminderAt != null ? 0 : 1;
-      const br = b.reminderAt != null ? 0 : 1;
-      if (ar !== br) return ar - br;
-    }
-    const primary = byMode(a, b);
-    if (primary !== 0) return primary;
-    if (bundle.completedLast && a.completed !== b.completed) return a.completed ? 1 : -1;
-    return 0;
-  });
-  if (bundle.completedLast) {
-    const open = arr.filter((n) => !n.completed);
-    const done = arr.filter((n) => n.completed);
-    // keep pinned done notes with the done group at the end, per bundle setting
-    return [...open, ...done];
-  }
-  return arr;
+/** Notas con el mismo rango se ordenan entre sí; el rango manda siempre. */
+function rank(n: Note, b: Bundle): string {
+  return [b.completedLast && n.completed ? 1 : 0, n.pinned ? 0 : 1, b.remindersFirst && n.reminderAt == null ? 1 : 0].join("");
 }
 
-export function BundleView({
-  state,
-  bundle,
-  onBack,
-  onOpenNote,
-}: {
-  state: State;
-  bundle: Bundle;
-  onBack: () => void;
-  onOpenNote: (noteId: number) => void;
-}) {
-  const [boardMode, setBoardMode] = useState(false);
+export function sortNotes(notes: Note[], bundle: Bundle): Note[] {
+  const by = (a: Note, b: Note): number => {
+    switch (bundle.sortMode) {
+      case "creacion-nuevo": return b.createdAt.localeCompare(a.createdAt);
+      case "creacion-viejo": return a.createdAt.localeCompare(b.createdAt);
+      case "edicion-nuevo": return b.updatedAt.localeCompare(a.updatedAt);
+      case "edicion-viejo": return a.updatedAt.localeCompare(b.updatedAt);
+      case "alfabetico": return (a.title || a.body).localeCompare(b.title || b.body, "es");
+      case "alfabetico-inverso": return (b.title || b.body).localeCompare(a.title || a.body, "es");
+      default: return a.position - b.position || a.id - b.id;
+    }
+  };
+  return notes.slice().sort((a, b) => rank(a, bundle).localeCompare(rank(b, bundle)) || by(a, b) || a.id - b.id);
+}
+
+// El tablero sigue abierto al volver de una nota, mientras dure la sesión.
+const boardOpen = new Set<number>();
+
+export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) {
+  const [board, setBoardState] = useState(() => boardOpen.has(bundle.id));
+  const setBoard = (v: boolean) => {
+    if (v) boardOpen.add(bundle.id);
+    else boardOpen.delete(bundle.id);
+    setBoardState(v);
+  };
+  const [ordering, setOrdering] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const [filterTagIds, setFilterTagIds] = useState<number[]>([]);
-  const [filterMode, setFilterMode] = useState<"inclusivo" | "exclusivo">("inclusivo");
+  const [filter, setFilter] = useState<number[]>([]);
+  const [matchAll, setMatchAll] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
-  const [wheelTarget, setWheelTarget] = useState<"bundle" | Note | null>(null);
-  const [menuNote, setMenuNote] = useState<Note | null>(null);
-  const [confirmDeleteBundle, setConfirmDeleteBundle] = useState(false);
-  const [templateName, setTemplateName] = useState(bundle.name);
-  const [dragNoteId, setDragNoteId] = useState<number | null>(null);
+  const [wheel, setWheel] = useState<"bundle" | Note | null>(null);
+  const [menuId, setMenuId] = useState<number | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const say = useSay();
 
-  const createNote = useMut((args: Parameters<typeof api.createNote>[0]) => api.createNote(args));
-  const batchCreate = useMut((args: Parameters<typeof api.batchCreateNotes>[0]) => api.batchCreateNotes(args));
-  const updateNote = useMut((args: Parameters<typeof api.updateNote>[0]) => api.updateNote(args));
-  const updateBundle = useMut((args: Parameters<typeof api.updateBundle>[0]) => api.updateBundle(args));
-  const deleteBundle = useMut((args: { id: number }) => api.deleteBundle(args));
-  const duplicateNote = useMut((args: Parameters<typeof api.duplicateNote>[0]) => api.duplicateNote(args));
-  const setNoteTags = useMut((args: Parameters<typeof api.setNoteTags>[0]) => api.setNoteTags(args));
-  const createTemplate = useMut((args: Parameters<typeof api.createTemplate>[0]) => api.createTemplate(args));
-  const exportBundle = useMut((args: { bundleId: number }) => api.exportBundle(args));
+  const createNote = useMut(api.createNote);
+  const batchCreate = useMut(api.batchCreateNotes);
+  const updateNote = useMut(api.updateNote);
+  const updateBundle = useMut(api.updateBundle);
+  const deleteBundle = useMut(api.deleteBundle);
+  const duplicateNote = useMut(api.duplicateNote);
+  const setNoteTags = useMut(api.setNoteTags);
+  const reorderNotes = useMut(api.reorderNotes);
 
-  const bundleTags = useMemo(
-    () =>
-      state.tags
-        .filter((t) => t.bundleId === bundle.id)
-        .slice()
-        .sort((a, b) => a.position - b.position || a.id - b.id),
-    [state.tags, bundle.id],
+  const own = useMemo(() => state.tags.filter((t) => t.bundleId === bundle.id), [state.tags, bundle.id]);
+  const tags = useMemo(() => state.tags.filter((t) => t.bundleId === bundle.id || t.bundleId === null), [state.tags, bundle.id]);
+  const inBundle = useMemo(() => state.notes.filter((n) => n.bundleId === bundle.id && !n.trashed), [state.notes, bundle.id]);
+  const archivedCount = inBundle.filter((n) => n.archived).length;
+  const reachable = showArchived ? inBundle : inBundle.filter((n) => !n.archived);
+  // Una etiqueta borrada no puede seguir filtrando.
+  const activeFilter = filter.filter((id) => tags.some((t) => t.id === id));
+  const visible = sortNotes(
+    activeFilter.length === 0
+      ? reachable
+      : reachable.filter((n) => (matchAll ? activeFilter.every((id) => n.tagIds.includes(id)) : activeFilter.some((id) => n.tagIds.includes(id)))),
+    bundle,
   );
-  const applicableTags = useMemo(
-    () => state.tags.filter((t) => t.bundleId === bundle.id || t.bundleId === null),
-    [state.tags, bundle.id],
-  );
+  const hidden = reachable.length - visible.length;
+  const topTag = (n: Note): Tag | null => own.find((t) => n.tagIds.includes(t.id)) ?? null;
 
-  const visibleNotes = useMemo(() => {
-    let notes = state.notes.filter(
-      (n) => n.bundleId === bundle.id && !n.trashed && (showArchived ? true : !n.archived),
-    );
-    if (filterTagIds.length) {
-      notes = notes.filter((n) =>
-        filterMode === "inclusivo"
-          ? filterTagIds.some((id) => n.tagIds.includes(id))
-          : filterTagIds.every((id) => n.tagIds.includes(id)),
-      );
-    }
-    return sortNotes(notes, bundle);
-  }, [state.notes, bundle, showArchived, filterTagIds, filterMode]);
+  const sections = useMemo(() => {
+    if (!bundle.groupByTag) return [{ key: "todas", tag: null as Tag | null, title: "", notes: visible }];
+    const out = own.map((t) => ({ key: `t${t.id}`, tag: t as Tag | null, title: t.name, notes: visible.filter((n) => topTag(n)?.id === t.id) }));
+    out.push({ key: "sin", tag: null, title: "Sin etiqueta", notes: visible.filter((n) => !topTag(n)) });
+    return out.filter((s) => s.notes.length > 0);
+  }, [visible, bundle.groupByTag, own]);
 
-  const hiddenByFilter = useMemo(() => {
-    if (!filterTagIds.length) return 0;
-    const total = state.notes.filter(
-      (n) => n.bundleId === bundle.id && !n.trashed && (showArchived ? true : !n.archived),
-    ).length;
-    return total - visibleNotes.length;
-  }, [state.notes, bundle.id, showArchived, filterTagIds, visibleNotes]);
-
-  const exportNotes = useMemo(
-    () =>
-      state.notes
-        .filter((n) => n.bundleId === bundle.id && !n.trashed)
-        .map((n) => ({
-          title: n.title,
-          body: n.body,
-          tagNames: state.tags.filter((t) => n.tagIds.includes(t.id)).map((t) => t.name),
-          createdAt: n.createdAt,
-          updatedAt: n.updatedAt,
-        })),
-    [state.notes, state.tags, bundle.id],
-  );
-
-  const topTagOf = (note: Note) => {
-    const owned = bundleTags.filter((t) => note.tagIds.includes(t.id));
-    return owned[0] ?? null;
+  const manual = bundle.sortMode === "manual";
+  const step = (note: Note, notes: Note[], dir: -1 | 1): Note | null => {
+    const lane = notes.filter((n) => rank(n, bundle) === rank(note, bundle));
+    return lane[lane.findIndex((n) => n.id === note.id) + dir] ?? null;
   };
-
-  const grouped = useMemo(() => {
-    if (!bundle.groupByTag || boardMode) return null;
-    const sections = new Map<string, { label: string; color: string | null; notes: Note[] }>();
-    for (const note of visibleNotes) {
-      const tag = topTagOf(note);
-      const key = tag ? `tag-${tag.id}` : "sin-etiqueta";
-      if (!sections.has(key)) {
-        sections.set(key, {
-          label: tag ? tag.name : "Sin etiqueta",
-          color: tag?.color ?? null,
-          notes: [],
-        });
-      }
-      sections.get(key)?.notes.push(note);
-    }
-    return [...sections.values()];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleNotes, bundle.groupByTag, boardMode, bundleTags]);
-
-  const moveInColumn = (note: Note, columnTagId: number | null) => {
-    const bundleTagIds = bundleTags.map((t) => t.id);
-    let next = note.tagIds.filter((id) => !bundleTagIds.includes(id));
-    if (columnTagId != null) next = [...next, columnTagId];
-    setNoteTags.mutate({ noteId: note.id, tagIds: next });
-  };
-
-  const swapPosition = (note: Note, dir: -1 | 1) => {
-    const idx = visibleNotes.findIndex((n) => n.id === note.id);
-    const other = visibleNotes[idx + dir];
+  const moveNote = (note: Note, notes: Note[], dir: -1 | 1) => {
+    const other = step(note, notes, dir);
     if (!other) return;
-    updateNote.mutate({ id: note.id, position: other.position });
-    updateNote.mutate({ id: other.id, position: note.position });
+    const ids = notes.map((n) => n.id);
+    const a = ids.indexOf(note.id), b = ids.indexOf(other.id);
+    [ids[a], ids[b]] = [ids[b]!, ids[a]!];
+    reorderNotes.mutate({ ids });
   };
 
-  const renderCard = (note: Note, rank: number) => (
-    <NoteCard
-      key={note.id}
-      note={note}
-      bundle={bundle}
-      state={state}
-      rank={bundle.rankNumbers ? rank : null}
-      compact={bundle.viewMode === "compacta"}
-      onOpen={() => onOpenNote(note.id)}
-      onMenu={() => setMenuNote(note)}
-      onToggleComplete={(v) => updateNote.mutate({ id: note.id, completed: v })}
-      onMoveUp={bundle.sortMode === "manual" ? () => swapPosition(note, -1) : undefined}
-      onMoveDown={bundle.sortMode === "manual" ? () => swapPosition(note, 1) : undefined}
-    />
-  );
+  const complete = (n: Note, completed: boolean) =>
+    updateNote.mutate({ id: n.id, completed }, { onSuccess: (r) => { if (r.next) say(`Hecha. Vuelve el ${formatDateTime(new Date(r.next).toISOString())}.`, { undo: true }); } });
 
-  const columns = useMemo(() => {
-    const cols: { tagId: number | null; label: string; color: string | null; notes: Note[] }[] =
-      bundleTags.map((t) => ({ tagId: t.id, label: t.name, color: t.color, notes: [] }));
-    const backlog: Note[] = [];
-    for (const note of visibleNotes) {
-      const tag = topTagOf(note);
-      if (tag) {
-        cols.find((c) => c.tagId === tag.id)?.notes.push(note);
-      } else {
-        backlog.push(note);
-      }
-    }
-    return { cols, backlog };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleNotes, bundleTags]);
+  const moveInColumn = (note: Note, target: number | null) => {
+    const origin = topTag(note);
+    if ((origin?.id ?? null) === target) return;
+    const order = own.map((t) => t.id);
+    const at = target == null ? order.length : order.indexOf(target);
+    // Sale la etiqueta de la columna y las que irían por delante de la nueva,
+    // porque la nota volvería a esa columna; las demás se conservan.
+    const keep = note.tagIds.filter((id) => {
+      const i = order.indexOf(id);
+      return i < 0 || (i > at && id !== origin?.id);
+    });
+    const tag = own.find((t) => t.id === target);
+    setNoteTags.mutate({ noteId: note.id, tagIds: target == null ? keep : [...keep, target] }, { onSuccess: () => say(`Movida a «${tag?.name ?? "Sin etiqueta"}».`, { undo: true }) });
+  };
+
+  const menu = menuId != null ? inBundle.find((n) => n.id === menuId) : undefined;
+  const openNote = (id: number) => go({ name: "note", bundleId: bundle.id, noteId: id });
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-24">
-      <div className="pt-3">
-        <button type="button" onClick={onBack} className="flex items-center gap-1 rounded-full px-2 py-1 font-bold" style={{ color: "var(--accent)" }}>
-          <ArrowLeft size={20} aria-hidden /> Bundles
-        </button>
-      </div>
-      <header className="mt-2 flex items-start gap-3">
-        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white" style={{ background: bundle.color }}>
-          <BundleIconView name={bundle.icon} size={28} color="#fff" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold leading-tight">
-            {bundle.name}
-            {bundle.isExample ? (
-              <span className="ml-2 align-middle text-xs font-bold" style={{ color: "var(--dim)" }}>
-                EJEMPLO
-              </span>
-            ) : null}
-          </h1>
-          {bundle.description ? (
-            <p className="text-sm" style={{ color: "var(--dim)" }}>
-              {bundle.description}
-            </p>
-          ) : null}
-          <p className="text-xs" style={{ color: "var(--dim)" }}>
-            {visibleNotes.length} nota{visibleNotes.length === 1 ? "" : "s"}
-          </p>
+    <main className="page page-wide">
+      <header className="cover -mx-4 rounded-none sm:mx-0 sm:mt-3 sm:rounded-2xl" style={coverStyle(bundle.color)}>
+        <Contours seed={bundle.id} />
+        <div className="flex items-center justify-between px-3.5 pt-1.5">
+          <BackButton label="Volver a los bundles" onClick={up} />
+          <button type="button" aria-label="Ajustes del bundle" title="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="icon-btn -mr-2">
+            <Settings2 size={20} aria-hidden />
+          </button>
         </div>
+        <div className="flex items-end gap-3.5 px-4 pb-4 pt-3">
+          <BundleIconView name={bundle.icon} size={34} />
+          <div className="min-w-0 flex-1">
+            <h1 className="title">{bundle.name}</h1>
+            <p className="tiny mt-0.5 font-bold">
+              {plural(inBundle.length - archivedCount, "nota")}{archivedCount > 0 ? ` y ${plural(archivedCount, "archivada")}` : ""}
+            </p>
+          </div>
+        </div>
+        {bundle.description ? <p className="small px-4 pb-4">{bundle.description}</p> : null}
       </header>
 
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() =>
-            createNote.mutate(
-              { bundleId: bundle.id, title: "", body: "" },
-              { onSuccess: (r) => onOpenNote(r.id) },
-            )
-          }
-          className="col-span-2 flex min-h-[2.75rem] items-center justify-center gap-1.5 rounded-2xl px-4 py-2 font-bold text-white"
-          style={primaryBtn}
-        >
-          <Plus size={18} aria-hidden /> Nota nueva
+      <div className="mt-3.5 grid grid-cols-3 gap-2 sm:flex sm:items-stretch">
+        <button type="button" onClick={() => createNote.mutate({ bundleId: bundle.id }, { onSuccess: (r) => openNote(r.id) })} className="btn btn-main col-span-3 sm:px-6">
+          <Plus size={19} aria-hidden /> Nota nueva
         </button>
-        <button type="button" onClick={() => setBatchOpen(true)} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
-          <Layers size={17} aria-hidden /> Crear muchas
-        </button>
-        <button
-          type="button"
-          aria-pressed={boardMode}
-          onClick={() => setBoardMode(!boardMode)}
-          className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold"
-          style={boardMode ? primaryBtn : ghostBtn}
-        >
-          <KanbanSquare size={17} aria-hidden /> Tablero
-        </button>
-        <button type="button" onClick={() => setWheelTarget("bundle")} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
-          <CircleDot size={17} aria-hidden /> Rueda
-        </button>
-        <button type="button" aria-label="Ajustes del bundle" onClick={() => setSettingsOpen(true)} className="flex min-h-[2.75rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-sm font-bold" style={ghostBtn}>
-          <Settings2 size={17} aria-hidden /> Ajustes
-        </button>
+        <button type="button" onClick={() => setBatchOpen(true)} className="tool sm:min-w-28"><Layers size={19} aria-hidden /> Crear muchas</button>
+        <button type="button" aria-pressed={board} onClick={() => setBoard(!board)} className="tool sm:min-w-28"><KanbanSquare size={19} aria-hidden /> Tablero</button>
+        <button type="button" onClick={() => (inBundle.length > 0 ? setWheel("bundle") : say("Este bundle no tiene notas que convertir."))} className="tool sm:min-w-28"><Disc3 size={19} aria-hidden /> Rueda</button>
       </div>
 
-      {!boardMode ? (
-        <>
-          <div
-            className="mt-4 rounded-2xl p-3"
-            style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-full p-1" style={{ background: "var(--surface-alt)" }} role="group" aria-label="Vista de las notas">
-              {(
-                [
-                  { value: "compacta", icon: <Rows3 size={16} aria-hidden />, label: "Compacta" },
-                  { value: "cuadricula", icon: <LayoutGrid size={16} aria-hidden />, label: "Cuadrícula" },
-                  { value: "tarjetas", icon: <List size={16} aria-hidden />, label: "Tarjetas" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={bundle.viewMode === opt.value}
-                  aria-label={`Vista ${opt.label}`}
-                  onClick={() => updateBundle.mutate({ id: bundle.id, viewMode: opt.value })}
-                  className="flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold"
-                  style={
-                    bundle.viewMode === opt.value
-                      ? { background: "var(--surface)", color: "var(--text)" }
-                      : { color: "var(--dim)" }
-                  }
-                >
-                  {opt.icon} {opt.label}
-                </button>
-              ))}
-            </div>
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              Orden
-              <select
-                aria-label="Orden de las notas"
-                value={bundle.sortMode}
-                onChange={(e) => updateBundle.mutate({ id: bundle.id, sortMode: e.target.value })}
-                className="rounded-full px-3 py-2 text-sm"
-                style={inputStyle}
-              >
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-                className="h-5 w-5 accent-[var(--accent)]"
+      {inBundle.length > 0 ? (
+        <div className="mt-3.5 space-y-2.5">
+          {board ? null : (
+            <div className="flex gap-2">
+              <Segmented
+                label="Vista de las notas"
+                value={bundle.viewMode}
+                onChange={(viewMode) => updateBundle.mutate({ id: bundle.id, viewMode })}
+                options={[
+                  { value: "tarjetas", label: "", name: "Vista Tarjetas", icon: <List size={18} aria-hidden /> },
+                  { value: "cuadricula", label: "", name: "Vista Cuadrícula", icon: <LayoutGrid size={18} aria-hidden /> },
+                  { value: "compacta", label: "", name: "Vista Compacta", icon: <Rows3 size={18} aria-hidden /> },
+                ]}
               />
-              Ver archivadas
-            </label>
-          </div>
-
-          {applicableTags.length > 0 ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-extrabold" style={{ color: "var(--dim)" }}>
-                FILTRAR:
-              </span>
-              {applicableTags.map((tag) => {
-                const active = filterTagIds.includes(tag.id);
+              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1" style={{ fontSize: "0.9375rem", background: "var(--surface)" }}>
+                {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {manual ? (
+                <button type="button" aria-pressed={ordering} aria-label="Mover notas de sitio" title="Mover notas de sitio" onClick={() => setOrdering(!ordering)} className="icon-btn"><ListOrdered size={20} aria-hidden /></button>
+              ) : null}
+            </div>
+          )}
+          {tags.length > 0 || archivedCount > 0 ? (
+            <div className="scroll-x -mx-4 flex items-center gap-2 px-4" role="group" aria-label="Filtrar las notas">
+              {tags.map((t) => {
+                const on = activeFilter.includes(t.id);
                 return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
-                      setFilterTagIds(active ? filterTagIds.filter((id) => id !== tag.id) : [...filterTagIds, tag.id])
-                    }
-                    className="rounded-full px-3 py-1 text-xs font-bold"
-                    style={{
-                      background: active ? tag.color : "var(--surface-alt)",
-                      color: active ? "#fff" : "var(--text)",
-                    }}
-                  >
-                    {tag.name}
+                  <button key={t.id} type="button" aria-pressed={on} onClick={() => setFilter(on ? activeFilter.filter((x) => x !== t.id) : [...activeFilter, t.id])} className="chip" style={tagStyle(t.color)}>
+                    {on ? null : <span className="dot" aria-hidden />}
+                    {t.name}
                   </button>
                 );
               })}
-              {filterTagIds.length > 0 ? (
-                <>
-                  <div className="flex rounded-full p-0.5" style={{ background: "var(--surface-alt)" }} role="group" aria-label="Modo del filtro">
-                    {(["inclusivo", "exclusivo"] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        aria-pressed={filterMode === m}
-                        onClick={() => setFilterMode(m)}
-                        className="rounded-full px-2.5 py-1 text-xs font-bold"
-                        style={filterMode === m ? { background: "var(--surface)" } : { color: "var(--dim)" }}
-                      >
-                        {m === "inclusivo" ? "Cualquiera" : "Todas"}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" onClick={() => setFilterTagIds([])} className="text-xs font-bold" style={{ color: "var(--accent)" }}>
-                    Quitar filtro
-                  </button>
-                  {hiddenByFilter > 0 ? (
-                    <span className="text-xs font-semibold" style={{ color: "var(--dim)" }}>
-                      {hiddenByFilter} nota{hiddenByFilter === 1 ? "" : "s"} oculta{hiddenByFilter === 1 ? "" : "s"} por el filtro
-                    </span>
-                  ) : null}
-                </>
+              {archivedCount > 0 ? (
+                <button type="button" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)} className="chip"><Archive size={15} aria-hidden /> Ver archivadas</button>
               ) : null}
             </div>
           ) : null}
-          </div>
-
-          {visibleNotes.length === 0 ? (
-            <div className="mt-10 rounded-2xl p-6 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
-              <p className="font-bold">Este bundle está vacío.</p>
-              <p className="mt-1 text-sm" style={{ color: "var(--dim)" }}>
-                Crea tu primera nota con el botón «Nota nueva» o pega una lista con «Crear muchas».
-              </p>
+          {activeFilter.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {activeFilter.length > 1 ? (
+                <Segmented label="Modo del filtro" value={matchAll ? "todas" : "alguna"} onChange={(v) => setMatchAll(v === "todas")} options={[{ value: "alguna", label: "Con alguna" }, { value: "todas", label: "Con todas" }]} />
+              ) : null}
+              {hidden > 0 ? <span className="small dim">{plural(hidden, "nota")} fuera del filtro</span> : null}
+              <button type="button" onClick={() => setFilter([])} className="btn btn-sm btn-plain -ml-3">Quitar filtro</button>
             </div>
-          ) : grouped ? (
-            grouped.map((section) => (
-              <section key={section.label} className="mt-6">
-                <h2 className="mb-2 flex items-center gap-2 text-sm font-extrabold">
-                  {section.color ? <span className="h-3 w-3 rounded-full" style={{ background: section.color }} /> : null}
-                  {section.label}
-                </h2>
-                <div className={bundle.viewMode === "cuadricula" ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "space-y-3"}>
-                  {section.notes.map((n, i) => renderCard(n, i + 1))}
-                </div>
-              </section>
-            ))
-          ) : (
-            <div className={`mt-5 ${bundle.viewMode === "cuadricula" ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "space-y-3"}`}>
-              {visibleNotes.map((n, i) => renderCard(n, i + 1))}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="mt-5 flex gap-3 overflow-x-auto pb-4">
-          {columns.cols.map((col) => (
-            <BoardColumn
-              key={col.label}
-              label={col.label}
-              color={col.color}
-              notes={col.notes}
-              hideHeader={bundle.hideColumnHeaders}
-              onDropNote={(noteId) => {
-                const note = state.notes.find((n) => n.id === noteId);
-                if (note) moveInColumn(note, col.tagId);
-              }}
-              onDragStart={setDragNoteId}
-              dragNoteId={dragNoteId}
-              onOpen={onOpenNote}
-              columns={columns.cols}
-              backlogLabel="Sin etiqueta"
-              onMoveSelect={(note, tagId) => moveInColumn(note, tagId)}
-            />
-          ))}
-          {!(bundle.hideEmptyBacklog && columns.backlog.length === 0) ? (
-            <BoardColumn
-              label="Sin etiqueta"
-              color={null}
-              notes={columns.backlog}
-              hideHeader={bundle.hideColumnHeaders}
-              onDropNote={(noteId) => {
-                const note = state.notes.find((n) => n.id === noteId);
-                if (note) moveInColumn(note, null);
-              }}
-              onDragStart={setDragNoteId}
-              dragNoteId={dragNoteId}
-              onOpen={onOpenNote}
-              columns={columns.cols}
-              backlogLabel="Sin etiqueta"
-              onMoveSelect={(note, tagId) => moveInColumn(note, tagId)}
-            />
-          ) : null}
-          {bundleTags.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--dim)" }}>
-              El tablero usa las etiquetas del bundle como columnas. Crea etiquetas en Ajustes del bundle.
-            </p>
           ) : null}
         </div>
+      ) : null}
+
+      {board ? (
+        <Board own={own} notes={visible} bundle={bundle} topTag={topTag} onMove={moveInColumn} onOpen={openNote} onSettings={() => setSettingsOpen(true)} />
+      ) : visible.length === 0 ? (
+        <div className="empty mt-6">
+          <p className="section">{inBundle.length === 0 ? "Este bundle está vacío." : activeFilter.length > 0 ? "Ninguna nota lleva ese filtro." : "Todas sus notas están archivadas."}</p>
+          <p className="small dim mt-1.5">
+            {inBundle.length === 0 ? "Escribe la primera con «Nota nueva», o pega una lista en «Crear muchas»." : activeFilter.length > 0 ? "Quita el filtro para volver a verlas." : "Toca «Ver archivadas» para verlas."}
+          </p>
+        </div>
+      ) : (
+        sections.map((s) => (
+          <section key={s.key} className="mt-4" aria-label={s.title || "Notas"}>
+            {s.title ? (
+              <h2 className="section mb-2 flex items-center gap-2" style={s.tag ? tagStyle(s.tag.color) : undefined}>
+                <span className="dot" aria-hidden />{s.title}
+              </h2>
+            ) : null}
+            <div className={bundle.viewMode === "cuadricula" && !ordering ? "grid grid-cols-2 gap-2.5 sm:grid-cols-3" : bundle.viewMode === "compacta" || ordering ? "card list" : "grid gap-2.5 lg:grid-cols-2"}>
+              {s.notes.map((n, i) => (
+                <NoteCard
+                  key={n.id}
+                  note={n}
+                  bundle={bundle}
+                  tags={tags.filter((t) => n.tagIds.includes(t.id))}
+                  rankNumber={bundle.rankNumbers ? i + 1 : null}
+                  onOpen={() => openNote(n.id)}
+                  onMenu={() => setMenuId(n.id)}
+                  onComplete={(v) => complete(n, v)}
+                  move={ordering ? { up: step(n, s.notes, -1) ? () => moveNote(n, s.notes, -1) : null, down: step(n, s.notes, 1) ? () => moveNote(n, s.notes, 1) : null } : null}
+                />
+              ))}
+            </div>
+          </section>
+        ))
       )}
 
       {batchOpen ? (
-        <BatchSheet
-          onClose={() => setBatchOpen(false)}
-          onCreate={(items, asTitle) =>
-            batchCreate.mutate({ bundleId: bundle.id, items, asTitle }, { onSuccess: () => setBatchOpen(false) })
-          }
-        />
+        <BatchSheet onClose={() => setBatchOpen(false)} onCreate={(items, asTitle) => batchCreate.mutate({ bundleId: bundle.id, items, asTitle }, { onSuccess: (r) => { setBatchOpen(false); say(`${plural(r.created, "nota creada", "notas creadas")}.`, { undo: true }); } })} />
       ) : null}
-
       {settingsOpen ? (
-        <Sheet title={`Ajustes de ${bundle.name}`} icon={<Settings2 size={20} aria-hidden />} onClose={() => setSettingsOpen(false)} wide>
+        <Sheet title={`Ajustes de ${bundle.name}`} icon={<Settings2 size={21} aria-hidden />} onClose={() => setSettingsOpen(false)} wide>
           <BundleSettings
             state={state}
             bundle={bundle}
-            templateName={templateName}
-            setTemplateName={setTemplateName}
-            onSaveTemplate={(includeNotes) =>
-              createTemplate.mutate({
-                bundleId: bundle.id,
-                name: templateName.trim() || bundle.name,
-                includeNotes,
-              })
-            }
-            onExportJson={() =>
-              exportBundle.mutate(
-                { bundleId: bundle.id },
-                {
-                  onSuccess: (r) => {
-                    const blob = new Blob([r.data], { type: "application/json" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${bundle.name.replace(/\s+/g, "-").toLowerCase()}.atlas.json`;
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 3000);
-                  },
-                },
-              )
-            }
-            onDeleteBundle={() => setConfirmDeleteBundle(true)}
+            onArchive={() => {
+              const was = bundle.archived;
+              updateBundle.mutate({ id: bundle.id, archived: !was }, { onSuccess: () => say(was ? "Bundle de vuelta en la portada." : "Bundle archivado. Está al final de la portada.", { undo: true }) });
+            }}
+            onDelete={() => setConfirmDelete(true)}
           />
         </Sheet>
       ) : null}
 
-      {menuNote ? (
-        <Sheet title={menuNote.title || "Sin título"} icon={<FileText size={20} aria-hidden />} onClose={() => setMenuNote(null)}>
-          <div className="space-y-1">
-            <MenuBtn
-              icon={<Pin size={18} aria-hidden />}
-              label={menuNote.pinned ? "Desfijar" : "Fijar arriba"}
-              onClick={() => {
-                updateNote.mutate({ id: menuNote.id, pinned: !menuNote.pinned });
-                setMenuNote(null);
-              }}
-            />
-            <MenuBtn
-              icon={<Copy size={18} aria-hidden />}
-              label="Duplicar"
-              onClick={() => {
-                duplicateNote.mutate({ id: menuNote.id, targetBundleId: null });
-                setMenuNote(null);
-              }}
-            />
-            <MenuBtn
-              icon={<Download size={18} aria-hidden />}
-              label="Convertir con la rueda"
-              onClick={() => {
-                setWheelTarget(menuNote);
-                setMenuNote(null);
-              }}
-            />
-            <MenuBtn
-              icon={<Archive size={18} aria-hidden />}
-              label={menuNote.archived ? "Desarchivar" : "Archivar"}
-              onClick={() => {
-                updateNote.mutate({ id: menuNote.id, archived: !menuNote.archived });
-                setMenuNote(null);
-              }}
-            />
-            <MenuBtn
-              icon={<Trash2 size={18} aria-hidden />}
-              label="A la papelera"
-              danger
-              onClick={() => {
-                updateNote.mutate({ id: menuNote.id, trashed: true });
-                setMenuNote(null);
-              }}
-            />
-          </div>
+      {menu ? (
+        <Sheet title={menu.title || "Sin título"} icon={<FileText size={21} aria-hidden />} onClose={() => setMenuId(null)}>
+          <MenuRow icon={menu.pinned ? <PinOff size={19} aria-hidden /> : <Pin size={19} aria-hidden />} label={menu.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => { updateNote.mutate({ id: menu.id, pinned: !menu.pinned }); setMenuId(null); }} />
+          <MenuRow icon={<Copy size={19} aria-hidden />} label="Duplicar" onClick={() => { duplicateNote.mutate({ id: menu.id }, { onSuccess: () => say("Nota duplicada, al final del bundle.", { undo: true }) }); setMenuId(null); }} />
+          <MenuRow icon={<Disc3 size={19} aria-hidden />} label="Convertir con la rueda" onClick={() => { setWheel(menu); setMenuId(null); }} />
+          <MenuRow
+            icon={menu.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />}
+            label={menu.archived ? "Desarchivar" : "Archivar"}
+            onClick={() => { const was = menu.archived; updateNote.mutate({ id: menu.id, archived: !was }, { onSuccess: () => say(was ? "Nota de vuelta en el bundle." : "Nota archivada.", { undo: true }) }); setMenuId(null); }}
+          />
+          <MenuRow icon={<Trash2 size={19} aria-hidden />} label="A la papelera" danger onClick={() => { updateNote.mutate({ id: menu.id, trashed: true }, { onSuccess: () => say("Nota en la papelera.", { undo: true }) }); setMenuId(null); }} />
         </Sheet>
       ) : null}
 
-      {wheelTarget === "bundle" ? (
+      {wheel ? (
         <Wheel
-          title={bundle.name}
-          subtitle={`${exportNotes.length} notas`}
-          options={BUNDLE_WHEEL_OPTIONS}
-          onClose={() => setWheelTarget(null)}
-          onSelect={(key) => {
-            void downloadBundleAs(bundle, exportNotes, key);
-            setWheelTarget(null);
-          }}
-        />
-      ) : wheelTarget ? (
-        <Wheel
-          title={wheelTarget.title || "Sin título"}
-          subtitle={bundle.name}
-          options={NOTE_WHEEL_OPTIONS}
-          onClose={() => setWheelTarget(null)}
-          onSelect={(key) => {
-            void downloadSourceAs(noteSource(wheelTarget), key);
-            setWheelTarget(null);
-          }}
+          title={wheel === "bundle" ? `${bundle.name}, ${plural(inBundle.length, "nota")}` : wheel.title || "Sin título"}
+          source={async () => (wheel === "bundle" ? bundleSource(bundle, sortNotes(inBundle, bundle), state, (await api.exportBundle({ bundleId: bundle.id })).data) : noteSource(wheel))}
+          onClose={() => setWheel(null)}
         />
       ) : null}
 
-      {confirmDeleteBundle ? (
+      {confirmDelete ? (
         <Confirm
           title={`Borrar «${bundle.name}»`}
-          message="Se borrará el bundle con todas sus notas y etiquetas. Esto no se puede deshacer."
+          message={deleteMessage(state, bundle)}
           confirmLabel="Borrar bundle"
-          icon={<Trash2 size={20} aria-hidden />}
-          onCancel={() => setConfirmDeleteBundle(false)}
+          onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
-            deleteBundle.mutate({ id: bundle.id });
-            setConfirmDeleteBundle(false);
-            setSettingsOpen(false);
-            onBack();
+            up();
+            deleteBundle.mutate({ id: bundle.id }, { onSuccess: () => say(`«${bundle.name}» borrado.`, { undo: true }) });
           }}
         />
+      ) : null}
+    </main>
+  );
+}
+
+function ReminderTag({ note }: { note: Note }) {
+  if (note.reminderAt == null && !note.reminderPersistent) return null;
+  return (
+    <span className={`tag ${isOverdue(note) ? "tag-late" : ""}`}>
+      <Bell size={12} aria-hidden /> {reminderLabel(note) ?? "Permanente"}
+    </span>
+  );
+}
+
+function NoteCard({ note, bundle, tags, rankNumber, onOpen, onMenu, onComplete, move }: {
+  note: Note; bundle: Bundle; tags: Tag[]; rankNumber: number | null; onOpen: () => void; onMenu: () => void;
+  onComplete: (v: boolean) => void; move: { up: (() => void) | null; down: (() => void) | null } | null;
+}) {
+  const compact = bundle.viewMode === "compacta" || move != null;
+  const task = tags.some((t) => t.isTask) || note.completed;
+  const tint = bundle.coloredNotes && note.color ? ({ "--tint": note.color } as CSSProperties) : undefined;
+  const text = compact ? "" : excerpt(note.body, bundle.viewMode === "cuadricula" ? 90 : 170);
+  const meta = !move && (tags.length > 0 || note.reminderAt != null || note.reminderPersistent || bundle.showTimestamps || note.archived);
+  return (
+    <article className={`flex items-start ${compact ? "" : "card"} ${tint ? "tinted" : ""}`} style={tint}>
+      {task && !move ? (
+        <label className="flex min-h-11 items-center pl-3.5 pt-0.5">
+          <input type="checkbox" aria-label={`Marcar «${note.title || "nota"}» como completa`} checked={note.completed} onChange={(e) => onComplete(e.target.checked)} className="check" />
+        </label>
+      ) : null}
+      <button type="button" onClick={onOpen} className={`min-w-0 flex-1 self-stretch pl-3.5 text-left ${compact ? "min-h-12 py-2.5" : "py-3"}`} aria-label={`Abrir nota ${note.title || "sin título"}`}>
+        <span className="flex items-baseline gap-2">
+          {rankNumber != null ? <span className="tiny dim font-bold tabular-nums">{rankNumber}</span> : null}
+          <span className="min-w-0 font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: note.completed ? "line-through" : "none", color: note.completed ? "var(--dim)" : undefined }}>
+            {note.title || (note.body ? excerpt(note.body, 60) : "Sin título")}
+          </span>
+          {note.pinned ? <Pin size={14} aria-label="Fijada" className="shrink-0 self-center" style={{ color: "var(--accent-text)" }} /> : null}
+        </span>
+        {text && (note.title || text.length > 60) ? <span className={`small mt-1 block ${tint ? "" : "dim"}`} style={{ overflowWrap: "anywhere" }}>{text}</span> : null}
+        {meta ? (
+          <span className={`flex flex-wrap items-center gap-1.5 ${compact ? "mt-1" : "mt-2"}`}>
+            <ReminderTag note={note} />
+            {tags.map((t) =>
+              bundle.compactTags ? (
+                <span key={t.id} className="dot" style={tagStyle(t.color)} role="img" aria-label={t.name} title={t.name} />
+              ) : (
+                <span key={t.id} className="tag" style={tagStyle(t.color)}>{t.name}</span>
+              ),
+            )}
+            {note.archived ? <span className="tag"><Archive size={12} aria-hidden /> Archivada</span> : null}
+            {bundle.showTimestamps ? <span className={`tiny ${tint ? "" : "dim"}`}>Editada {formatDateTime(note.updatedAt)}</span> : null}
+          </span>
+        ) : null}
+      </button>
+      {move ? (
+        <span className="flex self-center pr-1">
+          <button type="button" aria-label={`Subir nota ${note.title}`} disabled={!move.up} onClick={() => move.up?.()} className="icon-btn"><ArrowUp size={19} aria-hidden /></button>
+          <button type="button" aria-label={`Bajar nota ${note.title}`} disabled={!move.down} onClick={() => move.down?.()} className="icon-btn"><ArrowDown size={19} aria-hidden /></button>
+        </span>
+      ) : (
+        <button type="button" aria-label={`Acciones de la nota ${note.title || "sin título"}`} onClick={onMenu} className="icon-btn"><MoreVertical size={18} aria-hidden /></button>
+      )}
+    </article>
+  );
+}
+
+// ---------- Tablero ----------
+
+function Board({ own, notes, bundle, topTag, onMove, onOpen, onSettings }: {
+  own: Tag[]; notes: Note[]; bundle: Bundle; topTag: (n: Note) => Tag | null; onMove: (n: Note, tagId: number | null) => void;
+  onOpen: (id: number) => void; onSettings: () => void;
+}) {
+  const [drag, setDrag] = useState<{ note: Note; x: number; y: number; over: string | null } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+
+  // Cerca del borde, el tablero corre solo para llegar a otra columna.
+  const dragging = drag != null;
+  useEffect(() => {
+    if (!dragging) return;
+    const t = setInterval(() => {
+      const d = dragRef.current, el = scroller.current;
+      if (!d || !el) return;
+      const r = el.getBoundingClientRect();
+      if (d.x < r.left + 48) el.scrollLeft -= 12;
+      else if (d.x > r.right - 48) el.scrollLeft += 12;
+    }, 16);
+    return () => clearInterval(t);
+  }, [dragging]);
+
+  const overAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-col]")?.dataset.col ?? null;
+  const columns = [
+    ...own.map((t) => ({ key: String(t.id), id: t.id as number | null, label: t.name, tag: t as Tag | null, notes: notes.filter((n) => topTag(n)?.id === t.id) })),
+    { key: "sin", id: null, label: "Sin etiqueta", tag: null, notes: notes.filter((n) => !topTag(n)) },
+  ].filter((c) => !(c.id == null && bundle.hideEmptyBacklog && c.notes.length === 0 && own.length > 0));
+
+  if (own.length === 0) {
+    return (
+      <div className="empty mt-5">
+        <p className="section">Cada etiqueta del bundle es una columna.</p>
+        <p className="small dim mt-1.5">Este bundle aún no tiene etiquetas propias.</p>
+        <button type="button" onClick={onSettings} className="btn btn-main mt-4">Crear etiquetas</button>
+      </div>
+    );
+  }
+  return (
+    <div ref={scroller} className="scroll-x -mx-4 mt-4 flex items-start gap-3 px-4 pb-4">
+      {columns.map((c) => (
+        <section key={c.key} data-col={c.key} className="card w-[17.5rem] shrink-0 p-2.5" style={{ ...(c.tag ? tagStyle(c.tag.color) : {}), ...(drag?.over === c.key ? { borderColor: "var(--accent)", background: "var(--accent-soft)" } : {}) }} aria-label={c.label}>
+          {bundle.hideColumnHeaders ? null : (
+            <h2 className="mb-2 flex items-center gap-2 px-1 pt-0.5 font-extrabold">
+              <span className="dot" aria-hidden />
+              <span className="min-w-0 flex-1" style={{ overflowWrap: "anywhere" }}>{c.label}</span>
+              <span className="tiny dim font-bold">{c.notes.length}</span>
+            </h2>
+          )}
+          <div className="space-y-2">
+            {c.notes.map((n) => (
+              <div key={n.id} className="rounded-xl border" style={{ background: "var(--raised)", borderColor: "var(--border)", opacity: drag?.note.id === n.id ? 0.4 : 1 }}>
+                <div className="flex items-start">
+                  <button type="button" onClick={() => onOpen(n.id)} className="min-w-0 flex-1 py-2.5 pl-3 text-left" aria-label={`Abrir nota ${n.title || "sin título"}`}>
+                    <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: n.completed ? "line-through" : "none" }}>{n.title || excerpt(n.body, 50) || "Sin título"}</span>
+                    {n.title && n.body ? <span className="tiny dim mt-0.5 block">{excerpt(n.body, 70)}</span> : null}
+                    {n.reminderAt != null ? <span className="mt-1.5 flex"><ReminderTag note={n} /></span> : null}
+                  </button>
+                  <span
+                    role="img"
+                    aria-label={`Arrastrar ${n.title || "nota"} a otra columna`}
+                    className="icon-btn cursor-grab"
+                    style={{ touchAction: "none" }}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDrag({ note: n, x: e.clientX, y: e.clientY, over: c.key });
+                    }}
+                    onPointerMove={(e) => {
+                      if (dragRef.current) setDrag({ note: n, x: e.clientX, y: e.clientY, over: overAt(e.clientX, e.clientY) });
+                    }}
+                    onPointerUp={(e) => {
+                      const over = overAt(e.clientX, e.clientY);
+                      if (dragRef.current && over) onMove(n, over === "sin" ? null : Number(over));
+                      setDrag(null);
+                    }}
+                    onPointerCancel={() => setDrag(null)}
+                  >
+                    <GripVertical size={19} aria-hidden />
+                  </span>
+                </div>
+                <div className="px-2 pb-2">
+                  <select aria-label={`Columna de la nota ${n.title || "sin título"}`} value={c.key} onChange={(e) => onMove(n, e.target.value === "sin" ? null : Number(e.target.value))} className="field" style={{ minHeight: "2.5rem", fontSize: "0.875rem", paddingBlock: "0.25rem" }}>
+                    {own.map((t) => <option key={t.id} value={String(t.id)}>En {t.name}</option>)}
+                    <option value="sin">Sin etiqueta</option>
+                  </select>
+                </div>
+              </div>
+            ))}
+            {c.notes.length === 0 ? <p className="tiny dim px-1 py-4 text-center">Suelta aquí una nota.</p> : null}
+          </div>
+        </section>
+      ))}
+      {drag ? (
+        <div className="pointer-events-none fixed z-50 max-w-60 rounded-xl px-3 py-2 font-bold" style={{ left: drag.x, top: drag.y, transform: "translate(-85%, -50%) rotate(-2deg)", background: "var(--raised)", boxShadow: "var(--shadow-up)" }}>
+          {drag.note.title || "Sin título"}
+        </div>
       ) : null}
     </div>
   );
 }
 
-function NoteCard({
-  note,
-  bundle,
-  state,
-  rank,
-  compact,
-  onOpen,
-  onMenu,
-  onToggleComplete,
-  onMoveUp,
-  onMoveDown,
-}: {
-  note: Note;
-  bundle: Bundle;
-  state: State;
-  rank: number | null;
-  compact: boolean;
-  onOpen: () => void;
-  onMenu: () => void;
-  onToggleComplete: (v: boolean) => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-}) {
-  const tags = state.tags.filter((t) => note.tagIds.includes(t.id));
-  const hasTask = tags.some((t) => t.isTask);
-  const excerpt = stripMarkdown(note.body).slice(0, compact ? 90 : 220);
+// ---------- Crear muchas ----------
+
+function BatchSheet({ onClose, onCreate }: { onClose: () => void; onCreate: (items: string[], asTitle: boolean) => void }) {
+  const [text, setText] = useState("");
+  const [as, setAs] = useState<"titulo" | "cuerpo">("titulo");
+  const items = (text.includes("\n") ? text.split("\n") : text.split(",")).map((p) => p.trim()).filter(Boolean);
   return (
-    <article
-      className="relative rounded-2xl p-3"
-      style={{
-        background: note.color && bundle.coloredNotes ? note.color : "var(--surface)",
-        border: "1px solid var(--border)",
-        opacity: note.archived ? 0.65 : 1,
-      }}
-    >
-      <button type="button" onClick={onOpen} className="block w-full text-left" aria-label={`Abrir nota ${note.title || "sin título"}`}>
-        <div className="flex items-start gap-2 pr-8">
-          {rank != null ? (
-            <span className="text-xs font-extrabold" style={{ color: "var(--dim)" }}>
-              {rank}.
-            </span>
-          ) : null}
-          {(hasTask || note.completed) && !compact ? (
-            <input
-              type="checkbox"
-              aria-label={`Marcar «${note.title || "nota"}» como completa`}
-              checked={note.completed}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => onToggleComplete(e.target.checked)}
-              className="mt-1 h-5 w-5 shrink-0 accent-[var(--sage)]"
-            />
-          ) : null}
-          <h3
-            className="min-w-0 flex-1 font-extrabold leading-snug"
-            style={{
-              textDecoration: note.completed ? "line-through" : "none",
-              color: note.completed ? "var(--dim)" : "var(--text)",
-            }}
-          >
-            {note.title || "Sin título"}
-          </h3>
-          {note.pinned ? <Pin size={15} aria-hidden style={{ color: "var(--accent)" }} className="mt-1 shrink-0" /> : null}
+    <Sheet title="Crear muchas notas" icon={<Layers size={21} aria-hidden />} onClose={onClose}>
+      <div className="space-y-4">
+        <div>
+          <label className="label" htmlFor="batch-text">Una nota por renglón, o separadas por comas</label>
+          <textarea id="batch-text" value={text} onChange={(e) => setText(e.target.value)} rows={7} placeholder={"Leche\nPan\nHuevos"} className="field resize-none" />
         </div>
-        {excerpt ? (
-          <p className="mt-1 block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "4.05em" }}>
-            {excerpt}
-          </p>
-        ) : null}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {note.reminderAt ? (
-            <span
-              className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold"
-              style={{
-                background: isOverdue(note) ? "var(--danger)" : "var(--surface-alt)",
-                color: isOverdue(note) ? "#fff" : "var(--text)",
-              }}
-            >
-              <Bell size={11} aria-hidden /> {reminderLabel(note)}
-              {note.reminderPersistent ? " · fijo" : ""}
-            </span>
-          ) : null}
-          {tags.map((tag) =>
-            bundle.compactTags ? (
-              <span key={tag.id} className="flex items-center gap-1 text-xs font-bold" style={{ color: tag.color }}>
-                <span className="h-2 w-2 rounded-full" style={{ background: tag.color }} />
-                {tag.name}
-              </span>
-            ) : (
-              <span key={tag.id} className="rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ background: tag.color }}>
-                {tag.name}
-              </span>
-            ),
-          )}
-          {bundle.showTimestamps ? (
-            <span className="text-xs" style={{ color: "var(--dim)" }}>
-              {formatDateTime(note.updatedAt)}
-            </span>
-          ) : null}
-          {note.archived ? (
-            <span className="text-xs font-bold" style={{ color: "var(--dim)" }}>
-              Archivada
-            </span>
-          ) : null}
+        <div>
+          <span className="label">Cada texto va en</span>
+          <Segmented label="Cada texto va en" value={as} onChange={setAs} options={[{ value: "titulo", label: "El título" }, { value: "cuerpo", label: "El cuerpo" }]} />
         </div>
-      </button>
-      <div className="absolute right-2 top-2 flex">
-        {onMoveUp ? (
-          <button type="button" aria-label="Subir nota" onClick={onMoveUp} className="rounded-full p-1.5" style={{ color: "var(--dim)" }}>
-            <ArrowUp size={15} aria-hidden />
-          </button>
-        ) : null}
-        {onMoveDown ? (
-          <button type="button" aria-label="Bajar nota" onClick={onMoveDown} className="rounded-full p-1.5" style={{ color: "var(--dim)" }}>
-            <ArrowDown size={15} aria-hidden />
-          </button>
-        ) : null}
-        <button type="button" aria-label={`Acciones de la nota ${note.title || ""}`} onClick={onMenu} className="rounded-full p-1.5" style={{ color: "var(--dim)" }}>
-          <MoreVertical size={17} aria-hidden />
+        <button type="button" disabled={items.length === 0} onClick={() => onCreate(items, as === "titulo")} className="btn btn-main w-full">
+          Crear {plural(items.length, "nota")}
         </button>
       </div>
-      {note.completed && compact ? (
-        <span className="absolute bottom-3 right-3 flex items-center gap-1 text-xs font-bold" style={{ color: "var(--sage)" }}>
-          <Check size={13} aria-hidden /> Hecha
-        </span>
-      ) : null}
-    </article>
-  );
-}
-
-function BoardColumn({
-  label,
-  color,
-  notes,
-  hideHeader,
-  onDropNote,
-  onDragStart,
-  dragNoteId,
-  onOpen,
-  columns,
-  backlogLabel,
-  onMoveSelect,
-}: {
-  label: string;
-  color: string | null;
-  notes: Note[];
-  hideHeader: boolean;
-  onDropNote: (noteId: number) => void;
-  onDragStart: (id: number | null) => void;
-  dragNoteId: number | null;
-  onOpen: (id: number) => void;
-  columns: { tagId: number | null; label: string }[];
-  backlogLabel: string;
-  onMoveSelect: (note: Note, tagId: number | null) => void;
-}) {
-  const [over, setOver] = useState(false);
-  return (
-    <section
-      className="flex w-64 shrink-0 flex-col rounded-2xl p-3"
-      style={{ background: "var(--surface)", border: over ? "2px dashed var(--accent)" : "1px solid var(--border)" }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        if (dragNoteId != null) onDropNote(dragNoteId);
-        onDragStart(null);
-      }}
-    >
-      {!hideHeader ? (
-        <h2 className="mb-2 flex items-center gap-2 px-1 text-sm font-extrabold">
-          {color ? <span className="h-3 w-3 rounded-full" style={{ background: color }} /> : null}
-          {label}
-          <span className="text-xs font-bold" style={{ color: "var(--dim)" }}>
-            {notes.length}
-          </span>
-        </h2>
-      ) : null}
-      <div className="space-y-2">
-        {notes.map((note) => (
-          <div
-            key={note.id}
-            draggable
-            onDragStart={() => onDragStart(note.id)}
-            onDragEnd={() => onDragStart(null)}
-            className="cursor-grab rounded-2xl p-3"
-            style={{ background: "var(--surface-alt)", border: "1px solid var(--border)" }}
-          >
-            <button type="button" onClick={() => onOpen(note.id)} className="block w-full text-left" aria-label={`Abrir nota ${note.title || "sin título"}`}>
-              <p className="font-bold leading-snug" style={{ textDecoration: note.completed ? "line-through" : "none" }}>
-                {note.title || "Sin título"}
-              </p>
-              <p className="mt-0.5 block overflow-hidden text-xs" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
-                {stripMarkdown(note.body).slice(0, 90)}
-              </p>
-            </button>
-            <label className="mt-2 block text-xs font-semibold" style={{ color: "var(--dim)" }}>
-              Columna
-              <select
-                aria-label={`Columna de la nota ${note.title || ""}`}
-                value={label}
-                onChange={(e) => {
-                  const target = e.target.value;
-                  if (target === backlogLabel) onMoveSelect(note, null);
-                  else {
-                    const col = columns.find((c) => c.label === target);
-                    if (col) onMoveSelect(note, col.tagId);
-                  }
-                }}
-                className="mt-1 w-full rounded-lg px-2 py-1.5 text-xs"
-                style={inputStyle}
-              >
-                {[...columns.map((c) => c.label), backlogLabel].map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        ))}
-        {notes.length === 0 ? (
-          <p className="px-1 py-3 text-center text-xs" style={{ color: "var(--dim)" }}>
-            Arrastra notas aquí.
-          </p>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-function BatchSheet({
-  onClose,
-  onCreate,
-}: {
-  onClose: () => void;
-  onCreate: (items: string[], asTitle: boolean) => void;
-}) {
-  const [text, setText] = useState("");
-  const [asTitle, setAsTitle] = useState(true);
-  const items = useMemo(() => {
-    if (!text.trim()) return [];
-    const parts = text.includes("\n") ? text.split("\n") : text.split(",");
-    return parts.map((p) => p.trim()).filter(Boolean);
-  }, [text]);
-  return (
-    <Sheet title="Crear muchas notas de una vez" icon={<Layers size={20} aria-hidden />} onClose={onClose}>
-      <p className="text-sm" style={{ color: "var(--dim)" }}>
-        Pega texto separado por líneas o por comas. Se creará una nota por cada pieza.
-      </p>
-      <label className="mt-3 block text-sm font-bold" htmlFor="batch-text">Texto</label>
-      <textarea
-        id="batch-text"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={7}
-        placeholder={"Leche\nPan\nHuevos\n\no bien: Leche, Pan, Huevos"}
-        className="mt-1 w-full rounded-2xl px-3 py-2"
-        style={inputStyle}
-      />
-      <div className="mt-3 space-y-1" role="radiogroup" aria-label="Crear cada pieza como">
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="radio" name="batch-mode" checked={asTitle} onChange={() => setAsTitle(true)} className="h-5 w-5 accent-[var(--accent)]" />
-          Cada pieza como título de la nota
-        </label>
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="radio" name="batch-mode" checked={!asTitle} onChange={() => setAsTitle(false)} className="h-5 w-5 accent-[var(--accent)]" />
-          Cada pieza como cuerpo de la nota
-        </label>
-      </div>
-      <button
-        type="button"
-        disabled={items.length === 0}
-        onClick={() => onCreate(items, asTitle)}
-        className="mt-4 w-full rounded-full px-4 py-2.5 font-bold text-white disabled:opacity-40"
-        style={primaryBtn}
-      >
-        Crear {items.length} nota{items.length === 1 ? "" : "s"}
-      </button>
     </Sheet>
   );
 }
 
-function MenuBtn({
-  icon,
-  label,
-  onClick,
-  danger,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left font-semibold"
-      style={{ color: danger ? "var(--danger)" : "var(--text)" }}
-    >
-      {icon} {label}
-    </button>
-  );
-}
+// ---------- Ajustes del bundle ----------
 
-function BundleSettings({
-  state,
-  bundle,
-  templateName,
-  setTemplateName,
-  onSaveTemplate,
-  onExportJson,
-  onDeleteBundle,
-}: {
-  state: State;
-  bundle: Bundle;
-  templateName: string;
-  setTemplateName: (v: string) => void;
-  onSaveTemplate: (includeNotes: boolean) => void;
-  onExportJson: () => void;
-  onDeleteBundle: () => void;
-}) {
-  const updateBundle = useMut((args: Parameters<typeof api.updateBundle>[0]) => api.updateBundle(args));
+function BundleSettings({ state, bundle, onArchive, onDelete }: { state: State; bundle: Bundle; onArchive: () => void; onDelete: () => void }) {
+  const updateBundle = useMut(api.updateBundle);
+  const createTemplate = useMut(api.createTemplate);
+  const exportBundle = useMut(api.exportBundle);
+  const say = useSay();
   const [name, setName] = useState(bundle.name);
-  const [icon, setIcon] = useState(bundle.icon);
-  const [color, setColor] = useState(bundle.color);
   const [description, setDescription] = useState(bundle.description);
-  const [templateSaved, setTemplateSaved] = useState(false);
+  const [templateName, setTemplateName] = useState(bundle.name);
   const [includeNotes, setIncludeNotes] = useState(true);
-
+  const set = (patch: Partial<Omit<Bundle, "id" | "createdAt" | "updatedAt">>) => updateBundle.mutate({ id: bundle.id, ...patch });
+  const flag = (key: "remindersFirst" | "groupByTag" | "completedLast" | "coloredNotes" | "compactTags" | "rankNumbers" | "showTimestamps" | "openInReading" | "hideEmptyBacklog" | "hideColumnHeaders", label: string, hint?: string) => (
+    <Toggle label={label} hint={hint} checked={bundle[key]} onChange={(v) => set({ [key]: v })} />
+  );
   return (
-    <div className="space-y-6">
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          updateBundle.mutate({ id: bundle.id, name: name.trim() || bundle.name, icon, color, description });
-        }}
-      >
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bundle-name">Nombre</label>
-          <input id="bundle-name" {...FIELDS.updateBundle.name} value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-xl px-3 py-2" style={inputStyle} />
-        </div>
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bundle-desc">Descripción (opcional)</label>
-          <input id="bundle-desc" {...FIELDS.updateBundle.description} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-xl px-3 py-2" style={inputStyle} />
-        </div>
-        <IconGrid value={icon} onChange={setIcon} color={color} />
-        <ColorRow label="Color del bundle" value={color} onChange={setColor} colors={BUNDLE_COLORS} />
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bundle-group">Grupo</label>
-          <select
-            id="bundle-group"
-            value={bundle.groupId ?? ""}
-            onChange={(e) =>
-              updateBundle.mutate({ id: bundle.id, groupId: e.target.value === "" ? null : Number(e.target.value) })
-            }
-            className="w-full rounded-xl px-3 py-2"
-            style={inputStyle}
-          >
-            <option value="">Sin grupo</option>
-            {state.groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" className="w-full rounded-full px-4 py-2.5 font-bold text-white" style={primaryBtn}>
-          Guardar nombre, icono y color
-        </button>
-      </form>
-
-      <section>
-        <h3 className="text-sm font-extrabold">Presentación de las notas</h3>
-        <Toggle label="Recordatorios primero" checked={bundle.remindersFirst} onChange={(v) => updateBundle.mutate({ id: bundle.id, remindersFirst: v })} />
-        <Toggle label="Agrupar por etiqueta principal" checked={bundle.groupByTag} onChange={(v) => updateBundle.mutate({ id: bundle.id, groupByTag: v })} />
-        <Toggle label="Completadas al fondo" checked={bundle.completedLast} onChange={(v) => updateBundle.mutate({ id: bundle.id, completedLast: v })} />
-        <Toggle label="Notas de colores" hint="Cada nota puede llevar su propio color de fondo." checked={bundle.coloredNotes} onChange={(v) => updateBundle.mutate({ id: bundle.id, coloredNotes: v })} />
-        <Toggle label="Etiquetas compactas" hint="Puntos de color en vez de pastillas." checked={bundle.compactTags} onChange={(v) => updateBundle.mutate({ id: bundle.id, compactTags: v })} />
-        <Toggle label="Números de rango" checked={bundle.rankNumbers} onChange={(v) => updateBundle.mutate({ id: bundle.id, rankNumbers: v })} />
-        <Toggle label="Mostrar hora de edición" checked={bundle.showTimestamps} onChange={(v) => updateBundle.mutate({ id: bundle.id, showTimestamps: v })} />
-        <Toggle label="Abrir las notas en modo lectura" hint="Las notas de este bundle se abren ya hechas lectura; editar es un toque." checked={bundle.openInReading} onChange={(v) => updateBundle.mutate({ id: bundle.id, openInReading: v })} />
+    <div className="space-y-7">
+      <p className="small dim">Cada cambio se guarda al momento.</p>
+      <section className="space-y-5">
+        <Field label="Nombre" error={name.trim() ? "" : "El nombre no puede quedar vacío; se conserva el anterior."}>
+          {(id) => <input id={id} value={name} onChange={(e) => { setName(e.target.value); if (e.target.value.trim()) set({ name: e.target.value.trim() }); }} className="field" />}
+        </Field>
+        <Field label="Descripción (opcional)">
+          {(id) => <input id={id} value={description} onChange={(e) => { setDescription(e.target.value); set({ description: e.target.value.trim() }); }} className="field" />}
+        </Field>
+        <IconGrid value={bundle.icon} onChange={(icon) => set({ icon })} color={bundle.color} />
+        <ColorRow label="Color" value={bundle.color} onChange={(color) => set({ color })} colors={BUNDLE_COLORS} />
+        <GroupSelect state={state} value={bundle.groupId} onChange={(groupId) => set({ groupId })} />
       </section>
-
       <section>
-        <h3 className="text-sm font-extrabold">Tablero</h3>
-        <Toggle label="Ocultar la columna «Sin etiqueta» cuando está vacía" checked={bundle.hideEmptyBacklog} onChange={(v) => updateBundle.mutate({ id: bundle.id, hideEmptyBacklog: v })} />
-        <Toggle label="Ocultar los encabezados de columna" checked={bundle.hideColumnHeaders} onChange={(v) => updateBundle.mutate({ id: bundle.id, hideColumnHeaders: v })} />
+        <h3 className="section mb-2.5">Etiquetas</h3>
+        <TagManager state={state} bundleId={bundle.id} />
       </section>
-
-      <TagManager state={state} bundleId={bundle.id} heading="Etiquetas de este bundle" />
-
+      <section>
+        <h3 className="section mb-1">Cómo se ven las notas</h3>
+        {flag("remindersFirst", "Recordatorios primero")}
+        {flag("completedLast", "Completadas al final")}
+        {flag("groupByTag", "Agrupar por etiqueta", "Cada nota va en el grupo de su primera etiqueta.")}
+        {flag("coloredNotes", "Notas de colores", "El color se elige en el menú de cada nota.")}
+        {flag("compactTags", "Etiquetas como puntos de color")}
+        {flag("rankNumbers", "Numerar las notas")}
+        {flag("showTimestamps", "Mostrar cuándo se editaron")}
+        {flag("openInReading", "Abrir en modo lectura")}
+      </section>
+      <section>
+        <h3 className="section mb-1">Tablero</h3>
+        {flag("hideEmptyBacklog", "Ocultar «Sin etiqueta» si está vacía")}
+        {flag("hideColumnHeaders", "Ocultar los títulos de las columnas")}
+      </section>
       <section className="space-y-3">
-        <h3 className="text-sm font-extrabold">Plantilla y respaldo</h3>
-        <label className="block text-sm font-bold" htmlFor="tpl-bundle-name">Nombre de la plantilla</label>
-        <div className="flex gap-2">
-          <input id="tpl-bundle-name" {...FIELDS.createTemplate.name} value={templateName} onChange={(e) => setTemplateName(e.target.value)} className="flex-1 rounded-xl px-3 py-2" style={inputStyle} />
-          <button
-            type="button"
-            onClick={() => {
-              onSaveTemplate(includeNotes);
-              setTemplateSaved(true);
-              setTimeout(() => setTemplateSaved(false), 1500);
-            }}
-            className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold"
-            style={ghostBtn}
-          >
-            <Save size={16} aria-hidden /> {templateSaved ? "Guardada" : "Guardar"}
-          </button>
-        </div>
-        <Toggle
-          label="Incluir las notas actuales en la plantilla"
-          hint="Sin marcar, la plantilla guarda solo los ajustes y las etiquetas del bundle."
-          checked={includeNotes}
-          onChange={setIncludeNotes}
-        />
-        <button type="button" onClick={onExportJson} className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 font-bold" style={ghostBtn}>
-          <Download size={16} aria-hidden /> Exportar este bundle (JSON)
-        </button>
-      </section>
-
-      <section className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h3 className="section">Guardar como plantilla</h3>
+        <Field label="Nombre de la plantilla">
+          {(id) => <input id={id} value={templateName} onChange={(e) => setTemplateName(e.target.value)} className="field" />}
+        </Field>
+        <Toggle label="Incluir las notas de ahora" hint="Si no, guarda solo los ajustes y las etiquetas." checked={includeNotes} onChange={setIncludeNotes} />
         <button
           type="button"
-          onClick={() => updateBundle.mutate({ id: bundle.id, archived: !bundle.archived })}
-          className="w-full rounded-full px-4 py-2.5 font-bold"
-          style={ghostBtn}
+          className="btn w-full"
+          onClick={() => createTemplate.mutate({ bundleId: bundle.id, name: templateName.trim() || bundle.name, includeNotes }, { onSuccess: () => say("Plantilla guardada. Está en Ajustes.") })}
         >
+          <Save size={18} aria-hidden /> Guardar plantilla
+        </button>
+      </section>
+      <section className="space-y-2.5">
+        <h3 className="section">Este bundle</h3>
+        <button
+          type="button"
+          className="btn w-full"
+          onClick={() => exportBundle.mutate({ bundleId: bundle.id }, { onSuccess: (r) => { download(`${slugify(bundle.name)}.atlas.json`, r.data, "application/json"); say("Bundle exportado. Se recupera en Ajustes, «Importar archivo»."); } })}
+        >
+          <Download size={18} aria-hidden /> Exportar este bundle (JSON)
+        </button>
+        <button type="button" onClick={onArchive} className="btn w-full">
+          {bundle.archived ? <ArchiveRestore size={18} aria-hidden /> : <Archive size={18} aria-hidden />}
           {bundle.archived ? "Desarchivar bundle" : "Archivar bundle"}
         </button>
-        <button type="button" onClick={onDeleteBundle} className="w-full rounded-full px-4 py-2.5 font-bold text-white" style={{ background: "var(--danger)" }}>
-          Borrar bundle para siempre
-        </button>
+        <button type="button" onClick={onDelete} className="btn btn-danger w-full"><Trash2 size={18} aria-hidden /> Borrar bundle</button>
       </section>
     </div>
   );

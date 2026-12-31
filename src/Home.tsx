@@ -1,270 +1,190 @@
 import { useMemo, useState } from "react";
-import { actionFields } from "./fields";
-import type { Actions } from "./api";
 import {
-Archive, ArrowDown, ArrowUp, Bell, FolderPlus, MoreVertical, Pin, Plus,
-Search, Trash2,
+  Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, ChevronDown, ChevronRight, Folder, FolderPlus, MoreVertical, Pencil, Pin, Plus,
+  Search, Trash2, X,
 } from "lucide-react";
 import { api } from "./api";
+import { excerpt } from "./docs";
+import { BUNDLE_COLORS, fold, formatDateTime, isOverdue, plural, type Bundle, type Group, type Note, type State } from "./lib";
+import { go } from "./nav";
 import {
-BUNDLE_COLORS, formatDateTime, isOverdue, stripMarkdown, type Bundle,
-type Group, type State,
-} from "./lib";
-import {
-BundleIconView, ColorRow, Confirm, IconGrid, Sheet, ghostBtn, inputStyle,
-primaryBtn, useMut,
+  BundleIconView, ColorRow, Confirm, Contours, Field, IconGrid, MenuRow, Sheet, coverStyle, tagStyle, useMut, useSay,
 } from "./ui";
 
-const FIELDS = actionFields<Actions>();
+const openNote = (n: Note) => go({ name: "note", bundleId: n.bundleId, noteId: n.id });
 
-export function Home({
-  state,
-  onOpenBundle,
-  onOpenNote,
-}: {
-  state: State;
-  onOpenBundle: (bundleId: number) => void;
-  onOpenNote: (bundleId: number, noteId: number) => void;
-}) {
+export function Home({ state }: { state: State }) {
   const [query, setQuery] = useState("");
   const [searchTagId, setSearchTagId] = useState<number | null>(null);
+  const [limit, setLimit] = useState(60);
   const [createOpen, setCreateOpen] = useState(false);
-  const [groupName, setGroupName] = useState("");
-  const [groupError, setGroupError] = useState("");
-  const [groupFormOpen, setGroupFormOpen] = useState(false);
-  const [menuBundle, setMenuBundle] = useState<Bundle | null>(null);
+  const [groupForm, setGroupForm] = useState(false);
+  const [menuId, setMenuId] = useState<number | null>(null);
   const [editBundle, setEditBundle] = useState<Bundle | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Bundle | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [groupMenu, setGroupMenu] = useState<number | null>(null);
-  const [renameGroupValue, setRenameGroupValue] = useState("");
-  const [renameGroupError, setRenameGroupError] = useState("");
-  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState<number | null>(null);
-  const [subgroupFor, setSubgroupFor] = useState<number | null>(null);
-  const [subgroupName, setSubgroupName] = useState("");
+  const [groupMenu, setGroupMenu] = useState<Group | null>(null);
+  const [confirmGroup, setConfirmGroup] = useState<Group | null>(null);
+  const say = useSay();
 
-  const createGroup = useMut((args: Parameters<typeof api.createGroup>[0]) => api.createGroup(args));
-  const updateGroup = useMut((args: Parameters<typeof api.updateGroup>[0]) => api.updateGroup(args));
-  const deleteGroup = useMut((args: { id: number }) => api.deleteGroup(args));
-  const archiveGroup = useMut((args: { id: number }) => api.archiveGroup(args));
-  const unarchiveGroup = useMut((args: { id: number }) => api.unarchiveGroup(args));
-  const updateBundle = useMut((args: Parameters<typeof api.updateBundle>[0]) => api.updateBundle(args));
-  const deleteBundle = useMut((args: { id: number }) => api.deleteBundle(args));
-  const reorderBundles = useMut((args: { ids: number[] }) => api.reorderBundles(args));
+  const updateBundle = useMut(api.updateBundle);
+  const deleteBundle = useMut(api.deleteBundle);
+  const reorderBundles = useMut(api.reorderBundles);
+  const deleteGroup = useMut(api.deleteGroup);
 
-  const searching = query.trim().length > 0 || searchTagId != null;
+  const q = fold(query.trim());
+  const searching = q.length > 0 || searchTagId != null;
 
-  const searchResults = useMemo(() => {
-    if (!searching) return [];
-    const q = query.trim().toLowerCase();
+  const found = useMemo(() => {
+    if (!searching) return { notes: [] as Note[], bundles: [] as Bundle[] };
+    const tagText = new Map(state.tags.map((t) => [t.id, fold(t.name)]));
+    return {
+      bundles: q && searchTagId == null ? state.bundles.filter((b) => fold(b.name).includes(q)) : [],
+      notes: state.notes
+        .filter((n) => !n.trashed && (searchTagId == null || n.tagIds.includes(searchTagId)))
+        .filter((n) => !q || fold(n.title).includes(q) || fold(n.body).includes(q) || n.tagIds.some((id) => tagText.get(id)?.includes(q)))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    };
+  }, [searching, q, searchTagId, state]);
+
+  const active = state.bundles.filter((b) => !b.archived);
+  const archived = state.bundles.filter((b) => b.archived);
+  const recent = useMemo(() => {
+    const open = new Set(state.bundles.filter((b) => !b.archived).map((b) => b.id));
     return state.notes
-      .filter((n) => !n.trashed)
-      .filter((n) => (searchTagId != null ? n.tagIds.includes(searchTagId) : true))
-      .filter((n) => {
-        if (!q) return true;
-        const tagNames = state.tags
-          .filter((t) => n.tagIds.includes(t.id))
-          .map((t) => t.name.toLowerCase())
-          .join(" ");
-        return (
-          n.title.toLowerCase().includes(q) ||
-          n.body.toLowerCase().includes(q) ||
-          tagNames.includes(q)
-        );
-      })
-      .slice()
+      .filter((n) => !n.trashed && !n.archived && open.has(n.bundleId))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 60);
-  }, [searching, query, searchTagId, state.notes, state.tags]);
-
-  const recentNotes = useMemo(
-    () =>
-      state.notes
-        .filter((n) => !n.trashed && !n.archived)
-        .slice()
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, 6),
-    [state.notes],
-  );
-
-  const activeBundles = state.bundles.filter((b) => !b.archived);
-  const archivedBundles = state.bundles.filter((b) => b.archived);
+      .slice(0, 4);
+  }, [state]);
 
   // Grupos en orden de portada: cada grupo padre seguido de sus subgrupos.
   const orderedGroups = useMemo(() => {
     const out: { group: Group; depth: number }[] = [];
     const ids = new Set(state.groups.map((g) => g.id));
-    const tops = state.groups.filter((g) => g.parentId == null || !ids.has(g.parentId));
-    for (const top of tops) {
+    for (const top of state.groups.filter((g) => g.parentId == null || !ids.has(g.parentId))) {
       out.push({ group: top, depth: 0 });
-      for (const child of state.groups.filter((g) => g.parentId === top.id)) {
-        out.push({ group: child, depth: 1 });
-      }
+      for (const child of state.groups.filter((g) => g.parentId === top.id)) out.push({ group: child, depth: 1 });
     }
     return out;
   }, [state.groups]);
-  const noteCount = (bundleId: number) =>
-    state.notes.filter((n) => n.bundleId === bundleId && !n.trashed).length;
 
-  const swapBundle = (bundle: Bundle, dir: -1 | 1) => {
-    const ordered = state.bundles.slice().sort((a, b) => a.position - b.position || a.id - b.id);
-    const idx = ordered.findIndex((b) => b.id === bundle.id);
-    const other = ordered[idx + dir];
-    if (!other) return;
-    const ids = ordered.map((b) => b.id);
-    ids[idx] = other.id;
-    ids[idx + dir] = bundle.id;
+  const count = (id: number) => state.notes.filter((n) => n.bundleId === id && !n.trashed && !n.archived).length;
+  const bundleName = (id: number) => state.bundles.find((b) => b.id === id);
+  // Los vecinos con los que un bundle cambia de sitio son los que se ven junto a él.
+  const neighbours = (b: Bundle) => (b.archived ? archived : active.filter((x) => x.groupId === b.groupId));
+  const move = (b: Bundle, dir: -1 | 1) => {
+    const ids = neighbours(b).map((x) => x.id);
+    const i = ids.indexOf(b.id);
+    [ids[i], ids[i + dir]] = [ids[i + dir]!, ids[i]!];
     reorderBundles.mutate({ ids });
   };
 
-  const bundleCard = (bundle: Bundle) => (
-    <article
-      key={bundle.id}
-      className="relative rounded-2xl p-4"
-      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-    >
-      <button
-        type="button"
-        onClick={() => onOpenBundle(bundle.id)}
-        className="block w-full text-left"
-        aria-label={`Abrir bundle ${bundle.name}`}
-      >
-        <span className="flex h-12 w-12 items-center justify-center rounded-2xl text-white" style={{ background: bundle.color }}>
-          <BundleIconView name={bundle.icon} size={24} color="#fff" />
-        </span>
-        <h3 className="mt-3 pr-6 font-extrabold leading-tight">
-          {bundle.name}
-          {bundle.isExample ? (
-            <span className="ml-2 text-[10px] font-bold" style={{ color: "var(--dim)" }}>
-              EJEMPLO
-            </span>
-          ) : null}
-        </h3>
-        {bundle.description ? (
-          <p className="mt-0.5 block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
-            {bundle.description}
-          </p>
-        ) : null}
-        <p className="mt-2 text-xs font-bold" style={{ color: "var(--dim)" }}>
-          {noteCount(bundle.id)} nota{noteCount(bundle.id) === 1 ? "" : "s"}
-        </p>
-      </button>
-      <button
-        type="button"
-        aria-label={`Acciones del bundle ${bundle.name}`}
-        onClick={() => setMenuBundle(bundle)}
-        className="absolute right-2 top-2 rounded-full p-2"
-        style={{ color: "var(--dim)" }}
-      >
-        <MoreVertical size={18} aria-hidden />
-      </button>
-    </article>
+  const menu = menuId != null ? state.bundles.find((b) => b.id === menuId) : undefined;
+  const menuIndex = menu ? neighbours(menu).findIndex((b) => b.id === menu.id) : -1;
+
+  const cards = (bundles: Bundle[]) => (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {bundles.map((b) => (
+        <article key={b.id} className="cover flex flex-col" style={coverStyle(b.color)}>
+          <Contours seed={b.id} />
+          <button type="button" onClick={() => go({ name: "bundle", bundleId: b.id })} aria-label={`Abrir bundle ${b.name}`} className="flex min-h-36 w-full flex-1 flex-col p-3.5 text-left">
+            <BundleIconView name={b.icon} size={26} />
+            <span className="mt-auto block pt-5 text-[1.0625rem] font-extrabold leading-tight" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
+            {b.description ? <span className="tiny mt-1 block">{b.description}</span> : null}
+            <span className="tiny mt-1 block font-bold">{plural(count(b.id), "nota")}</span>
+          </button>
+          <button type="button" aria-label={`Acciones del bundle ${b.name}`} onClick={() => setMenuId(b.id)} className="icon-btn absolute right-1 top-1">
+            <MoreVertical size={19} aria-hidden />
+          </button>
+        </article>
+      ))}
+    </div>
   );
 
+  const loose = active.filter((b) => b.groupId == null || !state.groups.some((g) => g.id === b.groupId));
+
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-24">
-      <div className="pt-4">
-        <div className="mb-2 flex items-center gap-2.5 px-1">
-          <img src="./icon-192.png" alt="" className="h-10 w-10 rounded-2xl" />
-          <span className="text-xl font-extrabold">Atlas</span>
-          <span className="text-sm" style={{ color: "var(--dim)" }}>
-            tus bundles y notas
-          </span>
-        </div>
-        <div className="flex items-center gap-2 rounded-full px-4 py-1" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-          <Search size={18} aria-hidden style={{ color: "var(--dim)" }} />
-          <label className="sr-only" htmlFor="global-search">Buscar en todos los bundles</label>
-          <input
-            id="global-search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar en todos los bundles"
-            className="w-full bg-transparent py-2 outline-none"
-          />
-        </div>
-        <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+    <main className="page page-wide">
+      <h1 className="flex items-center gap-2.5 pb-3 pt-4">
+        <img src="./icon-192.png" alt="" className="h-10 w-10" />
+        <span className="title">Atlas</span>
+      </h1>
+      <div className="relative">
+        <Search size={19} aria-hidden className="dim pointer-events-none absolute left-3.5 top-3.5" />
+        <label className="sr-only" htmlFor="global-search">Buscar en todos los bundles</label>
+        <input id="global-search" type="search" enterKeyHint="search" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(60); }} placeholder="Buscar en todos los bundles" className="field" style={{ minHeight: "3rem", paddingLeft: "2.75rem", paddingRight: query ? "3rem" : undefined, background: "var(--surface)" }} />
+        {query ? (
+          <button type="button" aria-label="Borrar la búsqueda" onClick={() => setQuery("")} className="icon-btn absolute right-0.5 top-0.5">
+            <X size={18} aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      {state.tags.length > 0 ? (
+        <div className="scroll-x -mx-4 mt-2.5 flex gap-2 px-4" role="group" aria-label="Buscar por etiqueta">
           {state.tags.map((tag) => (
-            <button
-              key={tag.id}
-              type="button"
-              aria-pressed={searchTagId === tag.id}
-              onClick={() => setSearchTagId(searchTagId === tag.id ? null : tag.id)}
-              className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
-              style={{
-                background: searchTagId === tag.id ? tag.color : "var(--surface-alt)",
-                color: searchTagId === tag.id ? "#fff" : "var(--text)",
-              }}
-            >
+            <button key={tag.id} type="button" aria-pressed={searchTagId === tag.id} onClick={() => { setSearchTagId(searchTagId === tag.id ? null : tag.id); setLimit(60); }} className="chip" style={tagStyle(tag.color)}>
+              {searchTagId === tag.id ? null : <span className="dot" aria-hidden />}
               {tag.name}
-              {tag.bundleId === null ? " · global" : ""}
             </button>
           ))}
         </div>
-      </div>
+      ) : null}
 
       {searching ? (
-        <section className="mt-5">
-          <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-            {searchResults.length} resultado{searchResults.length === 1 ? "" : "s"}
-          </h2>
-          <div className="mt-3 space-y-2">
-            {searchResults.map((note) => {
-              const bundle = state.bundles.find((b) => b.id === note.bundleId);
-              return (
-                <button
-                  key={note.id}
-                  type="button"
-                  onClick={() => bundle && onOpenNote(bundle.id, note.id)}
-                  className="block w-full rounded-2xl p-3 text-left"
-                  style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-                >
-                  <span className="flex items-center gap-2">
-                    {bundle ? <span className="h-2.5 w-2.5 rounded-full" style={{ background: bundle.color }} /> : null}
-                    <span className="text-xs font-bold" style={{ color: "var(--dim)" }}>
-                      {bundle?.name ?? ""}
+        <section className="mt-5" aria-live="polite">
+          {found.bundles.length > 0 ? (
+            <div className="mb-5">
+              <h2 className="section mb-2.5">{plural(found.bundles.length, "bundle")}</h2>
+              {cards(found.bundles)}
+            </div>
+          ) : null}
+          <h2 className="section mb-2.5">{plural(found.notes.length, "nota")}</h2>
+          {found.notes.length > 0 ? (
+            <div className="card list">
+              {found.notes.slice(0, limit).map((note) => {
+                const b = bundleName(note.bundleId);
+                return (
+                  <button key={note.id} type="button" onClick={() => openNote(note)} className="row items-start" style={{ display: "block" }}>
+                    <span className="flex items-center gap-2 font-bold">
+                      <span className="min-w-0" style={{ overflowWrap: "anywhere" }}>{note.title || "Sin título"}</span>
+                      {note.pinned ? <Pin size={14} aria-label="Fijada" style={{ color: "var(--accent-text)" }} /> : null}
                     </span>
-                    {note.pinned ? <Pin size={12} aria-hidden style={{ color: "var(--accent)" }} /> : null}
-                  </span>
-                  <span className="mt-1 block font-bold">{note.title || "Sin título"}</span>
-                  <span className="block overflow-hidden text-sm" style={{ color: "var(--dim)", maxHeight: "2.7em" }}>
-                    {stripMarkdown(note.body).slice(0, 160)}
-                  </span>
-                </button>
-              );
-            })}
-            {searchResults.length === 0 ? (
-              <p className="py-6 text-center text-sm" style={{ color: "var(--dim)" }}>
-                Nada coincide con esa búsqueda.
-              </p>
-            ) : null}
-          </div>
+                    {note.body ? <span className="small dim block">{excerpt(note.body, 130)}</span> : null}
+                    <span className="tiny dim mt-1 flex items-center gap-1.5" style={tagStyle(b?.color ?? "#546e7a")}>
+                      <span className="dot" aria-hidden />
+                      {b?.name}{note.archived || b?.archived ? " · archivada" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="empty dim">Ninguna nota coincide. Prueba con menos letras.</p>
+          )}
+          {found.notes.length > limit ? (
+            <button type="button" className="btn mt-3 w-full" onClick={() => setLimit(limit + 60)}>
+              Ver más ({found.notes.length - limit})
+            </button>
+          ) : null}
         </section>
       ) : (
         <>
-          {recentNotes.length > 0 ? (
-            <section className="mt-5">
-              <h2 className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-                RECIENTES
-              </h2>
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {recentNotes.map((note) => {
-                  const bundle = state.bundles.find((b) => b.id === note.bundleId);
+          {recent.length > 0 ? (
+            <section className="mt-6">
+              <h2 className="section mb-2.5">Recientes</h2>
+              <div className="card list md:grid md:grid-cols-2">
+                {recent.map((note) => {
+                  const b = bundleName(note.bundleId);
                   return (
-                    <button
-                      key={note.id}
-                      type="button"
-                      onClick={() => bundle && onOpenNote(bundle.id, note.id)}
-                      className="rounded-2xl p-3 text-left"
-                      style={{ background: "var(--surface)", border: "1px solid var(--border)" }}
-                    >
-                      <span className="flex items-center gap-1.5 text-xs font-bold" style={{ color: bundle?.color ?? "var(--dim)" }}>
-                        {bundle?.name ?? ""}
-                        {isOverdue(note) ? <Bell size={11} aria-hidden style={{ color: "var(--danger)" }} /> : null}
+                    <button key={note.id} type="button" onClick={() => openNote(note)} className="row" style={tagStyle(b?.color ?? "#546e7a")}>
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: "var(--t)", color: "var(--t-ink)" }}>
+                        <BundleIconView name={b?.icon ?? "Folder"} size={18} />
                       </span>
-                      <span className="mt-1 block overflow-hidden font-bold leading-snug" style={{ maxHeight: "2.6em" }}>{note.title || "Sin título"}</span>
-                      <span className="mt-1 block text-xs" style={{ color: "var(--dim)" }}>
-                        {formatDateTime(note.updatedAt)}
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere" }}>{note.title || excerpt(note.body, 60) || "Sin título"}</span>
+                        <span className="tiny dim block">{b?.name} · {formatDateTime(note.updatedAt)}</span>
                       </span>
+                      {isOverdue(note) ? <Bell size={16} aria-label="Aviso vencido" style={{ color: "var(--danger)" }} /> : null}
                     </button>
                   );
                 })}
@@ -272,448 +192,261 @@ export function Home({
             </section>
           ) : null}
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCreateOpen(true)} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold text-white" style={primaryBtn}>
-              <Plus size={18} aria-hidden /> Bundle nuevo
-            </button>
-            <button type="button" onClick={() => setGroupFormOpen(!groupFormOpen)} className="flex items-center gap-1.5 rounded-full px-4 py-2 font-bold" style={ghostBtn}>
-              <FolderPlus size={18} aria-hidden /> Grupo nuevo
-            </button>
+          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex">
+            <button type="button" onClick={() => setCreateOpen(true)} className="btn btn-main"><Plus size={19} aria-hidden /> Bundle nuevo</button>
+            <button type="button" onClick={() => setGroupForm(true)} className="btn"><FolderPlus size={19} aria-hidden /> Grupo nuevo</button>
           </div>
-          {groupFormOpen ? (
-            <form
-              className="mt-3 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!groupName.trim()) {
-                  setGroupError("Escribe un nombre para el grupo.");
-                  return;
-                }
-                setGroupError("");
-                createGroup.mutate(
-                  { name: groupName.trim() },
-                  {
-                    onSuccess: () => {
-                      setGroupName("");
-                      setGroupFormOpen(false);
-                    },
-                  },
-                );
-              }}
-            >
-              <label className="sr-only" htmlFor="new-group">Nombre del grupo</label>
-              <input
-                id="new-group"
-                {...FIELDS.createGroup.name}
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Nombre del grupo"
-                className="flex-1 rounded-full px-4 py-2"
-                style={inputStyle}
-              />
-              <button type="submit" className="rounded-full px-4 py-2 font-bold text-white" style={primaryBtn}>
-                Crear
-              </button>
-            </form>
-          ) : null}
-          {groupFormOpen && groupError ? (
-            <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-              {groupError}
-            </p>
-          ) : null}
 
           {orderedGroups.map(({ group, depth }) => {
-            const bundles = activeBundles.filter((b) => b.groupId === group.id);
+            const inside = active.filter((b) => b.groupId === group.id);
+            const nested = orderedGroups.some((g) => g.group.parentId === group.id);
             return (
-              <section key={group.id} className="mt-5" style={depth ? { marginLeft: 20 } : undefined}>
-                <div className="flex items-center gap-2">
-                  <h2 className={`flex-1 font-extrabold ${depth ? "text-base" : "text-lg"}`}>{group.name}</h2>
-                  <button
-                    type="button"
-                    aria-label={`Acciones del grupo ${group.name}`}
-                    onClick={() => {
-                      setGroupMenu(groupMenu === group.id ? null : group.id);
-                      setRenameGroupValue(group.name);
-                    }}
-                    className="rounded-full p-2"
-                    style={{ color: "var(--dim)" }}
-                  >
-                    <MoreVertical size={18} aria-hidden />
+              <section key={group.id} className={depth ? "mt-4 border-l-2 pl-3" : "mt-7"} style={{ borderColor: "var(--border)" }}>
+                <div className="mb-1.5 flex items-center">
+                  <h2 className={`section flex-1 ${depth ? "dim" : ""}`} style={{ overflowWrap: "anywhere" }}>{group.name}</h2>
+                  <button type="button" aria-label={`Acciones del grupo ${group.name}`} onClick={() => setGroupMenu(group)} className="icon-btn -mr-2">
+                    <MoreVertical size={19} aria-hidden />
                   </button>
                 </div>
-                {groupMenu === group.id ? (
-                  <div className="mb-3 rounded-2xl p-3" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
-                    <form
-                      className="flex gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!renameGroupValue.trim()) {
-                          setRenameGroupError("Escribe un nombre para el grupo.");
-                          return;
-                        }
-                        setRenameGroupError("");
-                        updateGroup.mutate({ id: group.id, name: renameGroupValue.trim() });
-                        setGroupMenu(null);
-                      }}
-                    >
-                      <label className="sr-only" htmlFor={`rename-group-${group.id}`}>Renombrar grupo</label>
-                      <input
-                        id={`rename-group-${group.id}`}
-                        {...FIELDS.updateGroup.name}
-                        value={renameGroupValue}
-                        onChange={(e) => setRenameGroupValue(e.target.value)}
-                        className="flex-1 rounded-full px-3 py-1.5 text-sm"
-                        style={inputStyle}
-                      />
-                      <button type="submit" className="rounded-full px-3 py-1.5 text-sm font-bold" style={ghostBtn}>
-                        Renombrar
-                      </button>
-                    </form>
-                    {renameGroupError ? (
-                      <p className="mt-2 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-                        {renameGroupError}
-                      </p>
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          archiveGroup.mutate({ id: group.id });
-                          setGroupMenu(null);
-                        }}
-                        className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
-                        style={ghostBtn}
-                      >
-                        <Archive size={14} aria-hidden /> Archivar todo el grupo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          unarchiveGroup.mutate({ id: group.id });
-                          setGroupMenu(null);
-                        }}
-                        className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
-                        style={ghostBtn}
-                      >
-                        Desarchivar todo el grupo
-                      </button>
-                      {depth === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSubgroupFor(subgroupFor === group.id ? null : group.id);
-                            setSubgroupName("");
-                          }}
-                          className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
-                          style={ghostBtn}
-                        >
-                          <FolderPlus size={14} aria-hidden /> Crear subgrupo
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteGroup(group.id)}
-                        className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold"
-                        style={{ color: "var(--danger)" }}
-                      >
-                        <Trash2 size={14} aria-hidden /> Borrar grupo
-                      </button>
-                    </div>
-                    {subgroupFor === group.id ? (
-                      <form
-                        className="mt-2 flex gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!subgroupName.trim()) return;
-                          createGroup.mutate(
-                            { name: subgroupName.trim(), parentId: group.id },
-                            {
-                              onSuccess: () => {
-                                setSubgroupName("");
-                                setSubgroupFor(null);
-                                setGroupMenu(null);
-                              },
-                            },
-                          );
-                        }}
-                      >
-                        <label className="sr-only" htmlFor={`new-subgroup-${group.id}`}>Nombre del subgrupo</label>
-                        <input
-                          id={`new-subgroup-${group.id}`}
-                          value={subgroupName}
-                          onChange={(e) => setSubgroupName(e.target.value)}
-                          placeholder="Nombre del subgrupo"
-                          className="flex-1 rounded-full px-3 py-1.5 text-sm"
-                          style={inputStyle}
-                        />
-                        <button type="submit" className="rounded-full px-3 py-1.5 text-sm font-bold text-white" style={primaryBtn}>
-                          Crear
-                        </button>
-                      </form>
-                    ) : null}
-                  </div>
-                ) : null}
-                {bundles.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{bundles.map(bundleCard)}</div>
-                ) : (
-                  <p
-                    className="rounded-2xl px-4 py-3 text-sm"
-                    style={{ color: "var(--dim)", background: "var(--surface)", border: "1px dashed var(--border)" }}
-                  >
-                    Sin bundles en este grupo. Mueve uno aquí desde sus ajustes.
-                  </p>
+                {inside.length > 0 ? cards(inside) : nested ? null : (
+                  <p className="empty small dim">Este grupo no tiene bundles a la vista. Elige «{group.name}» al crear o editar uno.</p>
                 )}
               </section>
             );
           })}
 
-          {activeBundles.some((b) => b.groupId === null) || state.groups.length === 0 ? (
-            <section className="mt-5">
-              {state.groups.length > 0 ? (
-                <h2 className="mb-3 text-lg font-extrabold">Sin grupo</h2>
-              ) : null}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {activeBundles.filter((b) => b.groupId === null).map(bundleCard)}
-              </div>
+          {loose.length > 0 ? (
+            <section className="mt-6">
+              {state.groups.length > 0 ? <h2 className="section mb-2.5">Sin grupo</h2> : null}
+              {cards(loose)}
             </section>
           ) : null}
 
-          {activeBundles.length === 0 && state.groups.length === 0 ? (
-            <div className="mt-10 rounded-2xl p-6 text-center" style={{ background: "var(--surface)", border: "1px dashed var(--border)" }}>
-              <p className="font-extrabold">Todo vive en un bundle.</p>
-              <p className="mx-auto mt-2 max-w-md text-sm" style={{ color: "var(--dim)" }}>
-                Un bundle es un cuaderno con su nombre, su icono y su color: recetas, películas por ver, notas de
-                estudio, un diario, listas de libros. Crea el primero y dentro guarda tus notas con etiquetas,
-                recordatorios y tableros.
+          {active.length === 0 ? (
+            <div className="empty mt-6">
+              <p className="section">Todo vive en un bundle.</p>
+              <p className="small dim mx-auto mt-2 max-w-md">
+                Un bundle es un cuaderno con su icono y su color: recetas, películas por ver, notas de estudio. Crea uno
+                con «Bundle nuevo» y guarda dentro tus notas.
               </p>
-              <button type="button" onClick={() => setCreateOpen(true)} className="mt-4 rounded-full px-5 py-2.5 font-bold text-white" style={primaryBtn}>
-                Crear mi primer bundle
-              </button>
             </div>
           ) : null}
 
-          {archivedBundles.length > 0 ? (
-            <section className="mt-8">
-              <button type="button" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived} className="text-sm font-extrabold" style={{ color: "var(--dim)" }}>
-                ARCHIVADOS ({archivedBundles.length}) {showArchived ? "· ocultar" : "· mostrar"}
+          {archived.length > 0 ? (
+            <section className="mt-7">
+              <button type="button" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived} className="btn btn-plain -ml-3">
+                {showArchived ? <ChevronDown size={18} aria-hidden /> : <ChevronRight size={18} aria-hidden />}
+                Archivados ({archived.length})
               </button>
-              {showArchived ? (
-                <div className="mt-3 grid grid-cols-2 gap-3 opacity-75 sm:grid-cols-3 lg:grid-cols-4">
-                  {archivedBundles.map(bundleCard)}
-                </div>
-              ) : null}
+              {showArchived ? <div className="mt-2">{cards(archived)}</div> : null}
             </section>
           ) : null}
         </>
       )}
 
       {createOpen ? (
-        <BundleFormSheet
-          title="Bundle nuevo"
-          state={state}
-          onClose={() => setCreateOpen(false)}
-          onDone={(id) => {
-            setCreateOpen(false);
-            onOpenBundle(id);
-          }}
-        />
+        <BundleFormSheet title="Bundle nuevo" state={state} onClose={() => setCreateOpen(false)} onDone={(id) => { setCreateOpen(false); go({ name: "bundle", bundleId: id }); }} />
       ) : null}
-
       {editBundle ? (
-        <BundleFormSheet
-          title={`Editar ${editBundle.name}`}
-          state={state}
-          bundle={editBundle}
-          onClose={() => setEditBundle(null)}
-          onDone={() => setEditBundle(null)}
-        />
+        <BundleFormSheet title={`Editar ${editBundle.name}`} state={state} bundle={editBundle} onClose={() => setEditBundle(null)} onDone={() => { setEditBundle(null); say("Cambios guardados."); }} />
+      ) : null}
+      {groupForm ? <GroupFormSheet onClose={() => setGroupForm(false)} /> : null}
+      {groupMenu ? (
+        <GroupMenuSheet state={state} group={groupMenu} canNest={groupMenu.parentId == null} onClose={() => setGroupMenu(null)} onDelete={() => { setConfirmGroup(groupMenu); setGroupMenu(null); }} />
       ) : null}
 
-      {menuBundle ? (
-        <Sheet
-          title={menuBundle.name}
-          icon={<BundleIconView name={menuBundle.icon} size={20} color={menuBundle.color} />}
-          onClose={() => setMenuBundle(null)}
-        >
-          <div className="space-y-1">
-            <MenuRow label="Editar nombre, icono y color" onClick={() => { setEditBundle(menuBundle); setMenuBundle(null); }} />
-            <MenuRow
-              label="Subir en el orden"
-              icon={<ArrowUp size={17} aria-hidden />}
-              onClick={() => { swapBundle(menuBundle, -1); setMenuBundle(null); }}
-            />
-            <MenuRow
-              label="Bajar en el orden"
-              icon={<ArrowDown size={17} aria-hidden />}
-              onClick={() => { swapBundle(menuBundle, 1); setMenuBundle(null); }}
-            />
-            <MenuRow
-              label={menuBundle.archived ? "Desarchivar" : "Archivar"}
-              icon={<Archive size={17} aria-hidden />}
-              onClick={() => {
-                updateBundle.mutate({ id: menuBundle.id, archived: !menuBundle.archived });
-                setMenuBundle(null);
-              }}
-            />
-            <MenuRow
-              label="Borrar bundle"
-              icon={<Trash2 size={17} aria-hidden />}
-              danger
-              onClick={() => { setConfirmDelete(menuBundle); setMenuBundle(null); }}
-            />
-          </div>
+      {menu ? (
+        <Sheet title={menu.name} icon={<BundleIconView name={menu.icon} />} onClose={() => setMenuId(null)}>
+          <MenuRow icon={<Pencil size={19} aria-hidden />} label="Editar nombre, icono y color" onClick={() => { setEditBundle(menu); setMenuId(null); }} />
+          <MenuRow icon={<ArrowUp size={19} aria-hidden />} label="Subir en el orden" disabled={menuIndex <= 0} onClick={() => move(menu, -1)} />
+          <MenuRow icon={<ArrowDown size={19} aria-hidden />} label="Bajar en el orden" disabled={menuIndex >= neighbours(menu).length - 1} onClick={() => move(menu, 1)} />
+          <MenuRow
+            icon={menu.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />}
+            label={menu.archived ? "Desarchivar" : "Archivar"}
+            onClick={() => {
+              const wasArchived = menu.archived;
+              updateBundle.mutate({ id: menu.id, archived: !wasArchived }, { onSuccess: () => say(wasArchived ? `«${menu.name}» vuelve a la portada.` : `«${menu.name}» archivado.`, { undo: true }) });
+              setMenuId(null);
+            }}
+          />
+          <MenuRow icon={<Trash2 size={19} aria-hidden />} label="Borrar bundle" danger onClick={() => { setConfirmDelete(menu); setMenuId(null); }} />
         </Sheet>
       ) : null}
 
       {confirmDelete ? (
         <Confirm
           title={`Borrar «${confirmDelete.name}»`}
-          message="Se borrará el bundle con todas sus notas y etiquetas. Esto no se puede deshacer."
+          message={deleteMessage(state, confirmDelete)}
           confirmLabel="Borrar bundle"
-          icon={<Trash2 size={20} aria-hidden />}
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() => {
-            deleteBundle.mutate({ id: confirmDelete.id });
+            deleteBundle.mutate({ id: confirmDelete.id }, { onSuccess: () => say(`«${confirmDelete.name}» borrado.`, { undo: true }) });
             setConfirmDelete(null);
           }}
         />
       ) : null}
-
-      {confirmDeleteGroup != null ? (
+      {confirmGroup ? (
         <Confirm
-          title="Borrar el grupo"
-          message="El grupo se borra; sus bundles quedan sin grupo y sus subgrupos suben un nivel. Nada más se borra."
+          title={`Borrar el grupo «${confirmGroup.name}»`}
+          message="Sus bundles quedan sin grupo y sus subgrupos suben un nivel. No se borra ninguna nota."
           confirmLabel="Borrar grupo"
-          icon={<Trash2 size={20} aria-hidden />}
-          onCancel={() => setConfirmDeleteGroup(null)}
+          onCancel={() => setConfirmGroup(null)}
           onConfirm={() => {
-            deleteGroup.mutate({ id: confirmDeleteGroup });
-            setConfirmDeleteGroup(null);
+            deleteGroup.mutate({ id: confirmGroup.id }, { onSuccess: () => say("Grupo borrado.", { undo: true }) });
+            setConfirmGroup(null);
           }}
         />
       ) : null}
-    </div>
+    </main>
   );
 }
 
-function MenuRow({
-  label,
-  icon,
-  onClick,
-  danger,
-}: {
-  label: string;
-  icon?: React.ReactNode;
-  onClick: () => void;
-  danger?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left font-semibold"
-      style={{ color: danger ? "var(--danger)" : "var(--text)" }}
-    >
-      {icon}
-      {label}
-    </button>
-  );
+export function deleteMessage(state: State, bundle: Bundle): string {
+  const all = state.notes.filter((n) => n.bundleId === bundle.id);
+  const trash = all.filter((n) => n.trashed).length;
+  const what = all.length === 0 ? "No tiene notas; se borran sus etiquetas." : `Se borran ${plural(all.length, "nota")}${trash ? ` (${trash} en la papelera)` : ""} y sus etiquetas.`;
+  return `${what} No pasa por la papelera: solo se deshace en el aviso que sale al borrar.`;
 }
 
-export function BundleFormSheet({
-  title,
-  state,
-  bundle,
-  onClose,
-  onDone,
-}: {
-  title: string;
-  state: State;
-  bundle?: Bundle;
-  onClose: () => void;
-  onDone: (id: number) => void;
-}) {
-  const createBundle = useMut((args: Parameters<typeof api.createBundle>[0]) => api.createBundle(args));
-  const updateBundle = useMut((args: Parameters<typeof api.updateBundle>[0]) => api.updateBundle(args));
-  const [name, setName] = useState(bundle?.name ?? "");
-  const [icon, setIcon] = useState(bundle?.icon ?? "NotebookPen");
-  const [color, setColor] = useState(bundle?.color ?? BUNDLE_COLORS[0] ?? "#b6491f");
-  const [description, setDescription] = useState(bundle?.description ?? "");
-  const [groupId, setGroupId] = useState<number | "">(bundle?.groupId ?? "");
+function GroupFormSheet({ onClose }: { onClose: () => void }) {
+  const createGroup = useMut(api.createGroup);
+  const say = useSay();
+  const [name, setName] = useState("");
   const [error, setError] = useState("");
-
   return (
-    <Sheet title={title} icon={<BundleIconView name={icon} size={20} color={color} />} onClose={onClose}>
+    <Sheet title="Grupo nuevo" icon={<FolderPlus size={21} aria-hidden />} onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!name.trim()) {
-            setError("Escribe un nombre para el bundle.");
-            return;
-          }
-          if (bundle) {
-            updateBundle.mutate(
-              {
-                id: bundle.id,
-                name: name.trim(),
-                icon,
-                color,
-                description,
-                groupId: groupId === "" ? null : Number(groupId),
-              },
-              { onSuccess: () => onDone(bundle.id) },
-            );
-          } else {
-            createBundle.mutate(
-              {
-                name: name.trim(),
-                icon,
-                color,
-                description,
-                groupId: groupId === "" ? null : Number(groupId),
-              },
-              { onSuccess: (r) => onDone(r.id) },
-            );
-          }
+          if (!name.trim()) return setError("Escribe un nombre para el grupo.");
+          createGroup.mutate({ name: name.trim() }, { onSuccess: () => { say(`Grupo «${name.trim()}» creado.`); onClose(); } });
         }}
       >
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bf-name">Nombre</label>
-          <input id="bf-name" {...(bundle ? FIELDS.updateBundle.name : FIELDS.createBundle.name)} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Recetas" className="w-full rounded-xl px-3 py-2" style={inputStyle} />
-          {error ? (
-            <p className="mt-1 text-sm font-semibold" style={{ color: "var(--danger)" }}>
-              {error}
-            </p>
-          ) : null}
-        </div>
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bf-desc">Descripción (opcional)</label>
-          <input id="bf-desc" {...(bundle ? FIELDS.updateBundle.description : FIELDS.createBundle.description)} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-xl px-3 py-2" style={inputStyle} />
-        </div>
-        <IconGrid value={icon} onChange={setIcon} color={color} />
-        <ColorRow label="Color" value={color} onChange={setColor} colors={BUNDLE_COLORS} />
-        <div>
-          <label className="mb-1 block text-sm font-bold" htmlFor="bf-group">Grupo</label>
-          <select
-            id="bf-group"
-            value={groupId}
-            onChange={(e) => setGroupId(e.target.value === "" ? "" : Number(e.target.value))}
-            className="w-full rounded-xl px-3 py-2"
-            style={inputStyle}
-          >
-            <option value="">Sin grupo</option>
-            {state.groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" className="w-full rounded-full px-4 py-2.5 font-bold text-white" style={primaryBtn}>
-          {bundle ? "Guardar cambios" : "Crear bundle"}
-        </button>
+        <Field label="Nombre del grupo" error={error}>
+          {(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Por ejemplo, Casa" className="field" />}
+        </Field>
+        <button type="submit" className="btn btn-main w-full">Crear grupo</button>
       </form>
     </Sheet>
+  );
+}
+
+function GroupMenuSheet({ state, group, canNest, onClose, onDelete }: {
+  state: State; group: Group; canNest: boolean; onClose: () => void; onDelete: () => void;
+}) {
+  const updateGroup = useMut(api.updateGroup);
+  const createGroup = useMut(api.createGroup);
+  const archiveGroup = useMut(api.archiveGroup);
+  const unarchiveGroup = useMut(api.unarchiveGroup);
+  const say = useSay();
+  const [name, setName] = useState(group.name);
+  const [sub, setSub] = useState("");
+  const [error, setError] = useState("");
+  const [subError, setSubError] = useState("");
+  const ids = new Set([group.id, ...state.groups.filter((g) => g.parentId === group.id).map((g) => g.id)]);
+  const inside = state.bundles.filter((b) => b.groupId != null && ids.has(b.groupId));
+  const open = inside.filter((b) => !b.archived).length;
+  const closed = inside.length - open;
+  return (
+    <Sheet title={group.name} icon={<Folder size={21} aria-hidden />} onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return setError("Escribe un nombre para el grupo.");
+          updateGroup.mutate({ id: group.id, name: name.trim() }, { onSuccess: () => { say("Grupo renombrado."); onClose(); } });
+        }}
+      >
+        <Field label="Nombre del grupo" error={error}>
+          {(id) => (
+            <div className="flex gap-2">
+              <input id={id} value={name} onChange={(e) => setName(e.target.value)} className="field min-w-0 flex-1" />
+              <button type="submit" className="btn">Renombrar</button>
+            </div>
+          )}
+        </Field>
+      </form>
+      {canNest ? (
+        <form
+          className="mt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!sub.trim()) return setSubError("Escribe un nombre para el subgrupo.");
+            createGroup.mutate({ name: sub.trim(), parentId: group.id }, { onSuccess: () => { say(`Subgrupo «${sub.trim()}» creado.`); onClose(); } });
+          }}
+        >
+          <Field label="Subgrupo nuevo" error={subError}>
+            {(id) => (
+              <div className="flex gap-2">
+                <input id={id} value={sub} onChange={(e) => setSub(e.target.value)} placeholder="Nombre del subgrupo" className="field min-w-0 flex-1" />
+                <button type="submit" className="btn">Crear</button>
+              </div>
+            )}
+          </Field>
+        </form>
+      ) : null}
+      <div className="mt-4">
+        <MenuRow icon={<Archive size={19} aria-hidden />} label={`Archivar todo el grupo (${plural(open, "bundle")})`} disabled={open === 0} onClick={() => { archiveGroup.mutate({ id: group.id }, { onSuccess: () => say(`${plural(open, "bundle archivado", "bundles archivados")}.`, { undo: true }) }); onClose(); }} />
+        {closed > 0 ? (
+          <MenuRow icon={<ArchiveRestore size={19} aria-hidden />} label={`Desarchivar todo el grupo (${plural(closed, "bundle")})`} onClick={() => { unarchiveGroup.mutate({ id: group.id }, { onSuccess: () => say(`${plural(closed, "bundle")} de vuelta en la portada.`, { undo: true }) }); onClose(); }} />
+        ) : null}
+        <MenuRow icon={<Trash2 size={19} aria-hidden />} label="Borrar grupo" danger onClick={onDelete} />
+      </div>
+    </Sheet>
+  );
+}
+
+function BundleFormSheet({ title, state, bundle, onClose, onDone }: {
+  title: string; state: State; bundle?: Bundle; onClose: () => void; onDone: (id: number) => void;
+}) {
+  const createBundle = useMut(api.createBundle);
+  const updateBundle = useMut(api.updateBundle);
+  const [name, setName] = useState(bundle?.name ?? "");
+  const [icon, setIcon] = useState(bundle?.icon ?? "NotebookPen");
+  const [color, setColor] = useState(bundle?.color ?? BUNDLE_COLORS[0]!);
+  const [description, setDescription] = useState(bundle?.description ?? "");
+  const [groupId, setGroupId] = useState<number | null>(bundle?.groupId ?? null);
+  const [error, setError] = useState("");
+  return (
+    <Sheet title={title} icon={<BundleIconView name={icon} />} onClose={onClose}>
+      <form
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return setError("Escribe un nombre para el bundle.");
+          const data = { name: name.trim(), icon, color, description: description.trim(), groupId };
+          if (bundle) updateBundle.mutate({ id: bundle.id, ...data }, { onSuccess: () => onDone(bundle.id) });
+          else createBundle.mutate(data, { onSuccess: (r) => onDone(r.id) });
+        }}
+      >
+        <Field label="Nombre" error={error}>
+          {(id) => <input id={id} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Por ejemplo, Recetas" className="field" />}
+        </Field>
+        <Field label="Descripción (opcional)">
+          {(id) => <input id={id} value={description} onChange={(e) => setDescription(e.target.value)} className="field" />}
+        </Field>
+        <IconGrid value={icon} onChange={setIcon} color={color} />
+        <ColorRow label="Color" value={color} onChange={setColor} colors={BUNDLE_COLORS} />
+        <GroupSelect state={state} value={groupId} onChange={setGroupId} />
+        <button type="submit" className="btn btn-main w-full">{bundle ? "Guardar cambios" : "Crear bundle"}</button>
+      </form>
+    </Sheet>
+  );
+}
+
+export function GroupSelect({ state, value, onChange }: { state: State; value: number | null; onChange: (v: number | null) => void }) {
+  if (state.groups.length === 0) return null;
+  return (
+    <Field label="Grupo">
+      {(id) => (
+        <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} className="field">
+          <option value="">Sin grupo</option>
+          {state.groups.map((g) => {
+            const parent = state.groups.find((p) => p.id === g.parentId);
+            return <option key={g.id} value={g.id}>{parent ? `${parent.name}: ${g.name}` : g.name}</option>;
+          })}
+        </select>
+      )}
+    </Field>
   );
 }

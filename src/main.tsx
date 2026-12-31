@@ -6,7 +6,9 @@ import "./theme.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 0, refetchOnWindowFocus: false },
+    // Todo vive en el dispositivo: sin red, leer y guardar siguen igual. Por
+    // defecto la librería pausa los cambios hasta que vuelva la conexión.
+    queries: { staleTime: 0, refetchOnWindowFocus: false, networkMode: "always", retry: false },
   },
 });
 

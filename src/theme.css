@@ -163,7 +163,8 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   .cover .icon-btn { color: inherit; }
   .cover .icon-btn:hover { background: color-mix(in srgb, var(--c-ink) 14%, transparent); }
 
-  .tinted { background: color-mix(in srgb, var(--tint) var(--tint-mix), var(--surface)); }
+  .tinted { --dim: color-mix(in srgb, var(--text) 85%, var(--surface)); background: color-mix(in srgb, var(--tint) var(--tint-mix), var(--surface)); }
+  .tinted .tag { color: var(--text); }
 
   /* ---------- Ventanas y avisos ---------- */
   .veil { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; background: rgb(24 16 8 / 0.5); animation: fade-in 160ms ease-out; }

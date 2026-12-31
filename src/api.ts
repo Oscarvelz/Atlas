@@ -1195,7 +1195,7 @@ export const api = {
     return Promise.resolve({ data });
   },
 
-  importData(args: { data: string }): Promise<{ ok: true; mode: string; bundles: number; notes: number; skipped: number }> {
+  importData(args: { data: string; settings?: Record<string, string> }): Promise<{ ok: true; mode: string; bundles: number; notes: number; skipped: number }> {
     return mutate((s) => {
       let parsed: {
         app?: string; kind?: string;
@@ -1226,7 +1226,7 @@ export const api = {
           tags: unique(list<TagDto>(full.tags)), notes: unique(list<NoteDto>(full.notes)),
           templates: list<TemplateRow>(full.templates).filter((x) => typeof x.payload === "string")
             .map((x, i) => ({ id: num(x.id) ?? i + 1, name: str(x.name, "Plantilla"), createdAt: str(x.createdAt, t), payload: x.payload })),
-          settings: Object.fromEntries(Object.entries(parsed.settings ?? {}).filter(([, v]) => typeof v === "string")) as Record<string, string>,
+          settings: { ...Object.fromEntries(Object.entries(parsed.settings ?? {}).filter(([, v]) => typeof v === "string")), ...args.settings } as Record<string, string>,
         });
         const alive = new Set(old.bundles.map((b) => b.id)), known = new Set(old.tags.map((x) => x.id));
         old.tags = old.tags.filter((x) => x.bundleId === null || alive.has(x.bundleId));

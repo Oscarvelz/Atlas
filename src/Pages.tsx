@@ -255,7 +255,7 @@ export function SettingsPage({ state }: { state: State }) {
   const saveSetting = useMut(api.saveSetting);
   const deleteTemplate = useMut(api.deleteTemplate);
   const fromTemplate = useMut(api.createBundleFromTemplate);
-  const importData = useMut(async (a: { data: string }) => { await keepBefore("importar"); return api.importData(a); });
+  const importData = useMut(async (a: { data: string; settings: Record<string, string> }) => { await keepBefore("importar"); return api.importData(a); });
   // Solo vuelve a leer los datos.
   const importRefresh = useMut((_: Record<string, never>) => Promise.resolve(null));
   const say = useSay();
@@ -278,19 +278,20 @@ export function SettingsPage({ state }: { state: State }) {
   const last = Math.max(Number(s.lastBackup ?? "0"), phone?.lastBackup ?? 0);
   const set = (key: string, value: string) => saveSetting.mutate({ key, value });
 
-  const runImport = (data: string) =>
-    importData.mutate({ data }, {
+  const runImport = (data: string) => {
+    const had = (JSON.parse(data) as { phone?: { widgets?: number } | null }).phone?.widgets ?? 0;
+    // Va en el mismo guardado: uno aparte se llevaría el «Deshacer».
+    importData.mutate({ data, settings: { phoneWidgets: String(phone ? had : 0) } }, {
       onSuccess: (r) => {
         const extra = r.skipped > 0 ? ` ${plural(r.skipped, "nota")} venía${r.skipped === 1 ? "" : "n"} sin bundle y no entr${r.skipped === 1 ? "ó" : "aron"}.` : "";
         const text = `${plural(r.bundles, "bundle")} y ${plural(r.notes, "nota")}.${extra}`;
         say(`Importado: ${text}`, { undo: true });
         // Un respaldo viejo trae las fotos dentro del texto: aquí pasan a su sitio.
         if (/"data:/.test(data)) setTimeout(() => void moveFilesOut().then((m) => { if (m.moved > 0) void refresh(); }), 9500);
-        if (r.mode !== "todo") return;
-        const had = (JSON.parse(data) as { phone?: { widgets?: number } | null }).phone?.widgets ?? 0;
-        saveSetting.mutate({ key: "phoneWidgets", value: String(phone ? had : 0) }, { onSuccess: () => { if (phone) setRestored(text); } });
+        if (r.mode === "todo" && phone) setRestored(text);
       },
     });
+  };
   const refresh = () => importRefresh.mutate({});
   const handleFile = async (file: File) => {
     setNotice("");

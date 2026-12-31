@@ -33,3 +33,37 @@ jobs:
           name: atlas-apk-sin-publicar
           path: android/app/build/outputs/apk/**/*.apk
           retention-days: 14
+  # Android simulado. La imagen se baja solo si sus condiciones ya vienen aceptadas
+  # en la máquina de GitHub: aquí no se acepta ninguna.
+  probar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: atlas-apk-sin-publicar, path: apk }
+      - name: Preparar el Android simulado
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          SM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | tail -1)
+          $SM/sdkmanager --install 'emulator' 'system-images;android-34;google_apis;x86_64' < /dev/null | tail -3
+          echo no | $SM/avdmanager create avd -n tableta -k 'system-images;android-34;google_apis;x86_64' -d pixel_tablet
+          C=$(find $HOME -name config.ini -path '*tableta*' | head -1)
+          sed -i '/hw.lcd/d;/hw.ramSize/d;/hw.keyboard/d;/disk.dataPartition/d' $C
+          printf 'hw.lcd.width=2960\nhw.lcd.height=1848\nhw.lcd.density=320\nhw.ramSize=4096\nhw.keyboard=no\ndisk.dataPartition.size=4G\n' >> $C
+      - name: Probar
+        run: |
+          export PATH=$PATH:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools
+          nohup emulator -avd tableta -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emu.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
+          sleep 15
+          adb install -r $(find apk -name '*debug*.apk')
+          node pruebas-android/emulador.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas-emulador, path: capturas, retention-days: 14 }

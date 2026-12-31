@@ -99,12 +99,15 @@ window.addEventListener("popstate", () => {
     arriving = null;
     return then();
   }
-  const top = overlays.pop();
-  if (top) {
-    top.close();
-    return;
-  }
   const next = fromHash(window.location.hash);
+  if (overlays.length > 0) {
+    if (toHash(next) === toHash(current)) {
+      overlays.pop()?.close();
+      return;
+    }
+    // Llegó otra dirección (un acceso directo) con una ventana abierta.
+    for (const o of overlays.splice(0).reverse()) o.close();
+  }
   if (toHash(next) === toHash(current) && stale > 0) {
     // Paso vacío de una ventana ya cerrada: se salta.
     stale--;

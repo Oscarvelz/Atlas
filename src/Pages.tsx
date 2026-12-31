@@ -206,7 +206,7 @@ export function SettingsPage({ state }: { state: State }) {
           </div>
           <div>
             <label className="label" htmlFor="set-size">Tamaño del texto de las notas: {s.textSize ?? "16"}px</label>
-            <input id="set-size" type="range" min={13} max={70} step={1} value={Number(s.textSize ?? "16")} onChange={(e) => set("textSize", e.target.value)} className="h-10 w-full" style={{ accentColor: "var(--accent)" }} />
+            <input id="set-size" type="range" min={13} max={70} step={1} value={Number(s.textSize ?? "16")} onChange={(e) => set("textSize", e.target.value)} className="block h-10 w-full" style={{ accentColor: "var(--accent)" }} />
           </div>
           <div>
             <span className="label">Espacio entre renglones</span>
@@ -238,7 +238,7 @@ export function SettingsPage({ state }: { state: State }) {
           />
           {notice ? <p className="error" role="alert">{notice}</p> : null}
           <div className="mt-4">
-            <div className="small flex justify-between font-semibold"><span>Espacio usado</span><span>{percent}% de 5 MB</span></div>
+            <div className="small flex justify-between font-semibold"><span>Espacio usado</span><span>{percent < 1 ? "Menos del 1%" : `${percent}%`} de 5 MB</span></div>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full" style={{ background: "var(--surface-alt)" }} role="meter" aria-label="Espacio usado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
               <div className="h-full rounded-full" style={{ width: `${Math.max(1, percent)}%`, background: percent > 80 ? "var(--danger)" : "var(--sage)" }} />
             </div>

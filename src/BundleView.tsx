@@ -191,6 +191,8 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
             <div className="scroll-x -mx-4 flex items-center gap-2 px-4" role="group" aria-label="Filtrar las notas">
               {tags.map((t) => {
                 const on = activeFilter.includes(t.id);
+                // En el tablero, las etiquetas del bundle ya son las columnas.
+                if (board && !on && t.bundleId != null) return null;
                 return (
                   <button key={t.id} type="button" aria-pressed={on} onClick={() => setFilter(on ? activeFilter.filter((x) => x !== t.id) : [...activeFilter, t.id])} className="chip" style={tagStyle(t.color)}>
                     {on ? null : <span className="dot" aria-hidden />}
@@ -309,7 +311,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
 function ReminderTag({ note }: { note: Note }) {
   if (note.reminderAt == null && !note.reminderPersistent) return null;
   return (
-    <span className={`tag ${isOverdue(note) ? "tag-late" : ""}`}>
+    <span className={`tag ${isOverdue(note) ? "tag-late" : ""}`} style={{ "--t": "var(--dim)", "--t-soft": "var(--dim)" } as CSSProperties}>
       <Bell size={12} aria-hidden /> {reminderLabel(note) ?? "Permanente"}
     </span>
   );
@@ -451,9 +453,10 @@ function Board({ own, notes, bundle, topTag, onMove, onOpen, onSettings }: {
                   </span>
                 </div>
                 <div className="px-2 pb-2">
-                  <select aria-label={`Columna de la nota ${n.title || "sin título"}`} value={c.key} onChange={(e) => onMove(n, e.target.value === "sin" ? null : Number(e.target.value))} className="field" style={{ minHeight: "2.5rem", fontSize: "0.875rem", paddingBlock: "0.25rem" }}>
-                    {own.map((t) => <option key={t.id} value={String(t.id)}>En {t.name}</option>)}
-                    <option value="sin">Sin etiqueta</option>
+                  <select aria-label={`Columna de la nota ${n.title || "sin título"}`} value="" onChange={(e) => onMove(n, e.target.value === "sin" ? null : Number(e.target.value))} className="field" style={{ minHeight: "2.5rem", fontSize: "0.875rem", paddingBlock: "0.25rem" }}>
+                    <option value="" disabled>Pasar a otra columna</option>
+                    {own.filter((t) => t.id !== c.id).map((t) => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
+                    {c.id == null ? null : <option value="sin">Sin etiqueta</option>}
                   </select>
                 </div>
               </div>

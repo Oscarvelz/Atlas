@@ -179,7 +179,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
                   { value: "compacta", label: "", name: "Vista Compacta", icon: <Rows3 size={18} aria-hidden /> },
                 ]}
               />
-              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
+              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1 sm:max-w-64" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               {manual ? (
@@ -333,7 +333,7 @@ function NoteCard({ note, bundle, tags, rankNumber, onOpen, onMenu, onComplete, 
           <input type="checkbox" aria-label={`Marcar «${note.title || "nota"}» como completa`} checked={note.completed} onChange={(e) => onComplete(e.target.checked)} className="check" />
         </label>
       ) : null}
-      <button type="button" onClick={onOpen} className={`min-w-0 flex-1 self-stretch pl-3.5 text-left ${compact ? "min-h-12 py-2.5" : "py-3"}`} aria-label={`Abrir nota ${note.title || "sin título"}`}>
+      <button type="button" onClick={onOpen} className={`flex min-w-0 flex-1 flex-col self-stretch pl-3.5 text-left ${compact ? "min-h-12 py-2.5" : "py-3"}`} aria-label={`Abrir nota ${note.title || "sin título"}`}>
         <span className="flex items-baseline gap-2">
           {rankNumber != null ? <span className="tiny dim font-bold tabular-nums">{rankNumber}</span> : null}
           <span className="min-w-0 font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: note.completed ? "line-through" : "none", color: note.completed ? "var(--dim)" : undefined }}>

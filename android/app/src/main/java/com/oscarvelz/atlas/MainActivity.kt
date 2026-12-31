@@ -427,11 +427,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun readShared(id: String, at: Int, size: Int): String {
             if (!trusted || !Regex("^[0-9a-f-]{36}$").matches(id)) return ""
             val f = File(File(cacheDir, "recibido"), id)
-            RandomAccessFile(f, "r").use { r ->
+            return RandomAccessFile(f, "r").use { r ->
                 r.seek(at.toLong())
                 val b = ByteArray(minOf(size.toLong(), 4_000_000L, r.length() - at).toInt().coerceAtLeast(0))
                 r.readFully(b)
-                return Base64.encodeToString(b, Base64.NO_WRAP)
+                Base64.encodeToString(b, Base64.NO_WRAP)
             }
         }
         @JavascriptInterface fun dropShared() {

@@ -141,6 +141,8 @@ class MainActivity : Activity() {
         root = FrameLayout(this)
         frame = FrameLayout(this)
         web = WebView(this)
+        // Solo «Atlas de prueba» se deja inspeccionar.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DE_PRUEBA)
         statusBg = View(this)
         frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

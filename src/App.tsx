@@ -9,10 +9,11 @@ import { BundleView } from "./BundleView";
 import { NoteEditor } from "./NoteEditor";
 import { Tray } from "./Tray";
 import { RemindersPage, SettingsPage, TrashPage, exportEverything, phoneNotes } from "./Pages";
-import { go, native, onOpen, up, useScreen, type Screen } from "./nav";
+import { go, native, onOpen, setBeside, up, useScreen, type Screen } from "./nav";
 import { tellPhone } from "./phone";
 import { can, sendFile, shellStatus, takeIncoming, type Incoming } from "./shell";
-import { ToastHost, useSay } from "./ui";
+import { CarryLayer, Divider, LIST_MAX, LIST_MIN, Side, useKeys, usePanes, useRail } from "./Panes";
+import { ToastHost, useMut, useSay } from "./ui";
 
 type Tone = "claro" | "oscuro" | "oled";
 
@@ -182,6 +183,9 @@ function Shell({ state }: { state: State }) {
   const overdue = state.notes.filter((n) => isOverdue(n) && !n.trashed);
   const [incoming, dropIncoming] = useInbox(state);
   useUpkeep(state);
+  useKeys(state);
+  const panes = usePanes();
+  setBeside(panes > 0);
 
   // «#/nueva/3»: un acceso directo crea la nota y la abre.
   const queryClient = useQueryClient();
@@ -232,22 +236,46 @@ function Shell({ state }: { state: State }) {
   });
 
   const bundle = "bundleId" in screen ? state.bundles.find((b) => b.id === screen.bundleId) : undefined;
-  let page: ReactNode;
-  if (screen.name === "home") page = <Home state={state} />;
-  else if (screen.name === "bandeja") page = <Tray />;
-  else if (screen.name === "avisos") page = <RemindersPage state={state} />;
-  else if (screen.name === "ajustes") page = <SettingsPage state={state} />;
-  else if (screen.name === "archivos") page = <FilesPage state={state} />;
-  else if (screen.name === "papelera") page = <TrashPage state={state} />;
-  else if (!bundle) page = <Missing text="Ese bundle ya no existe." />;
-  else if (screen.name === "bundle") page = <BundleView key={bundle.id} state={state} bundle={bundle} />;
+  const note = bundle && screen.name === "note" ? state.notes.find((n) => n.id === screen.noteId && !n.trashed && n.bundleId === bundle.id) : undefined;
+
+  // Con las notas a la vista, una nota que se fue solo cierra su panel.
+  const gone = panes > 0 && screen.name === "note" && bundle != null && note == null;
+  useEffect(() => {
+    if (!gone) return;
+    // Al mudarse arrastrada, la nota abre enseguida en su bundle nuevo.
+    const t = setTimeout(up, 250);
+    return () => clearTimeout(t);
+  }, [gone]);
+
+  const saveSetting = useMut(api.saveSetting);
+  const stored = Math.min(LIST_MAX, Math.max(LIST_MIN, Number(state.settings.listWidth ?? "") || 384));
+  const [listWidth, setListWidth] = useState(stored);
+  useEffect(() => setListWidth(stored), [stored]);
+  const [alone, setAlone] = useState(false);
+
+  // Cada panel conserva su sitio y su clave a cualquier ancho: al girar la
+  // tableta o cambiar el tamaño de la ventana, lo que se escribe sigue ahí.
+  const pane = (key: string, kind: string, page: ReactNode) => <div key={key} className={`pane pane-${kind}`}>{page}</div>;
+  const parts: ReactNode[] = [];
+  let layout = "uno";
+  if (screen.name === "home") parts.push(pane("home", "sola", <Home state={state} />));
+  else if (screen.name === "bandeja") parts.push(pane("bandeja", "sola", <Tray />));
+  else if (screen.name === "avisos") parts.push(pane("avisos", "sola", <RemindersPage state={state} />));
+  else if (screen.name === "ajustes") parts.push(pane("ajustes", "sola", <SettingsPage state={state} />));
+  else if (screen.name === "archivos") parts.push(pane("archivos", "sola", <FilesPage state={state} />));
+  else if (screen.name === "papelera") parts.push(pane("papelera", "sola", <TrashPage state={state} />));
+  else if (!bundle) parts.push(pane("falta", "sola", <Missing text="Ese bundle ya no existe." />));
   else {
-    const note = state.notes.find((n) => n.id === screen.noteId && !n.trashed && n.bundleId === bundle.id);
-    page = note ? (
-      <NoteEditor key={note.id} state={state} note={note} bundle={bundle} onBack={up} />
-    ) : (
-      <Missing text="Esa nota ya no está aquí." />
-    );
+    const open = screen.name === "note";
+    const full = open && alone && panes > 0;
+    const list = !open || (panes > 0 && !full);
+    const side = !full && panes >= (open && bundle.board ? 3 : 2);
+    layout = `${side ? "lado-" : ""}${open && list ? (bundle.board ? "tablero-nota" : "lista-nota") : "uno"}`;
+    if (side) parts.push(<aside key="lado" className="side" aria-label="Bundles"><Side state={state} openId={bundle.id} /></aside>);
+    if (list) parts.push(pane(`b${bundle.id}`, "lista", <BundleView state={state} bundle={bundle} openId={note?.id ?? null} />));
+    if (open && list && !bundle.board) parts.push(<Divider key="separador" width={listWidth} onChange={setListWidth} onDone={(w) => saveSetting.mutate({ key: "listWidth", value: String(w) })} />);
+    if (note) parts.push(pane(`n${note.id}`, "nota", <NoteEditor state={state} note={note} bundle={bundle} onBack={up} alone={panes > 0 ? alone : null} onAlone={() => setAlone(!alone)} />));
+    else if (open) parts.push(pane("falta", "nota", gone ? null : <Missing text="Esa nota ya no está aquí." />));
   }
 
   const tab: Screen["name"] =
@@ -256,10 +284,11 @@ function Shell({ state }: { state: State }) {
     <button
       key={name}
       type="button"
+      title={`${label} (Alt+${["home", "bandeja", "avisos", "ajustes"].indexOf(name) + 1})`}
       aria-label={badge > 0 ? `${label}, ${badge} sin atender` : label}
       aria-current={tab === name ? "page" : undefined}
       onClick={() => {
-        if (screen.name === name) window.scrollTo({ top: 0, behavior: "smooth" });
+        if (screen.name === name) (panes > 0 ? document.querySelector(".pane") : window)?.scrollTo({ top: 0, behavior: "smooth" });
         else go({ name });
       }}
       className="nav-item"
@@ -277,7 +306,8 @@ function Shell({ state }: { state: State }) {
   return (
     <>
       <StorageNotices />
-      {page}
+      <div className={`panes panes-${layout}`} style={{ "--list": `${listWidth}px` } as CSSProperties}>{parts}</div>
+      <CarryLayer state={state} side={layout.startsWith("lado-")} />
       {incoming ? <SaveSheet state={state} incoming={incoming} onClose={dropIncoming} /> : null}
       <nav aria-label="Navegación principal" className="nav">
         <div>
@@ -297,6 +327,8 @@ export function App() {
   const state: State | undefined = stateQuery.data;
   const settings = state?.settings ?? {};
   const tone = useTone(settings.theme ?? "sistema", settings.nightOled === "si");
+  const panes = usePanes();
+  const rail = useRail();
   const font = ["redonda", "clasica", "mono"].includes(settings.font ?? "") ? settings.font : "redonda";
   const rootStyle = useMemo(
     () => ({ "--note-size": `${settings.textSize ?? "16"}px`, "--note-leading": settings.lineHeight ?? "1.6" }) as CSSProperties,
@@ -332,7 +364,7 @@ export function App() {
   }, [tone]);
 
   return (
-    <div className={`app-root font-${font}`} data-tone={tone} style={rootStyle}>
+    <div className={`app-root font-${font}`} data-tone={tone} data-panes={panes > 0 ? panes : undefined} data-rail={rail || undefined} style={rootStyle}>
       <ToastHost>
         {state ? (
           <Shell state={state} />

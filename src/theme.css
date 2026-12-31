@@ -225,13 +225,91 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
     .veil { align-items: center; padding: 1.5rem; }
     .sheet { border-radius: 20px; }
   }
-  @media (min-width: 60rem) {
-    .app-root { padding-left: 5.75rem; }
-    .page { padding-bottom: 3rem; padding-top: 0.75rem; }
-    .nav { inset: 0 auto 0 0; width: 5.75rem; border-top: 0; border-right: 1px solid var(--border); }
-    .nav > div { flex-direction: column; gap: 0.75rem; padding-top: 1.5rem; }
-    .nav-item { flex: none; }
-    .toasts { bottom: 1.5rem; }
+  /* Barra principal al costado, en cuanto el ancho lo permite. */
+  .app-root[data-rail] { padding-left: 5.75rem; }
+  .app-root[data-rail] .page { padding-bottom: 3rem; padding-top: 0.75rem; }
+  .app-root[data-rail] .nav { inset: 0 auto 0 0; width: 5.75rem; border-top: 0; border-right: 1px solid var(--border); }
+  .app-root[data-rail] .nav > div { flex-direction: column; gap: 0.75rem; padding-top: 1.5rem; }
+  .app-root[data-rail] .nav-item { flex: none; }
+  .app-root[data-rail] .toasts { bottom: 1.5rem; }
+
+  /* ---------- Paneles ---------- */
+  /* Cada panel mide su contenido por su propio ancho, no por el de la pantalla. */
+  .pane, .sheet-body { container-type: inline-size; }
+  .pane { min-width: 0; }
+  .app-root[data-panes] { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+  .app-root[data-panes] .panes { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+  .app-root[data-panes] .panes-lista-nota { grid-template-columns: min(var(--list), 46vw) 0.75rem minmax(0, 1fr); }
+  .app-root[data-panes] .panes-tablero-nota { grid-template-columns: minmax(0, 1fr) clamp(22rem, 42vw, 34rem); }
+  .app-root[data-panes] .panes-lado-uno { grid-template-columns: 16.5rem minmax(0, 1fr); }
+  .app-root[data-panes] .panes-lado-lista-nota { grid-template-columns: 16.5rem var(--list) 0.75rem minmax(0, 1fr); }
+  .app-root[data-panes] .panes-lado-tablero-nota { grid-template-columns: 16.5rem minmax(0, 1fr) clamp(26rem, 32vw, 40rem); }
+  .app-root[data-panes] .pane { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .app-root[data-panes] .page-wide { max-width: 112rem; }
+  .panes-tablero-nota .pane-nota, .panes-lado-tablero-nota .pane-nota { border-left: 1px solid var(--border); }
+
+  .side { overflow-y: auto; border-right: 1px solid var(--border); padding: 0 0.5rem 1.5rem; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .side-row { display: flex; width: 100%; min-height: 2.75rem; align-items: center; gap: 0.625rem; border-radius: 12px; padding: 0.25rem 0.625rem 0.25rem 0.5rem; text-align: left; font-size: 0.9375rem; font-weight: 700; transition: background 120ms; }
+  .side-row:hover { background: var(--surface-alt); }
+  .side-row[aria-current] { background: var(--accent-soft); }
+  .side-over { box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
+  .side-float { position: fixed; inset: 0.75rem auto 0.75rem 6.5rem; z-index: 36; width: 16.5rem; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-up); animation: fade-in 140ms ease-out; }
+  .carry { position: fixed; z-index: 70; display: flex; max-width: 16rem; align-items: center; gap: 0.5rem; border-radius: 12px; background: var(--raised); color: var(--text); padding: 0.5rem 0.75rem; font-weight: 700; box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-up); pointer-events: none; transform: translate(12px, -50%); }
+  .carry > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .divider { position: relative; cursor: col-resize; touch-action: none; outline-offset: -2px; }
+  .divider::before { content: ""; position: absolute; inset: 0 auto; left: 50%; width: 1px; background: var(--border); }
+  .divider::after { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 2.75rem; border-radius: 999px; background: color-mix(in srgb, var(--dim) 55%, var(--bg)); transform: translate(-50%, -50%); }
+  .divider:hover::after, .divider:active::after { background: var(--accent); }
+  .drop-here { outline: 2px dashed var(--accent); outline-offset: -6px; }
+
+  /* Lista estrecha junto a una nota: las herramientas caben en un renglón. */
+  .panes-lista-nota .bundle-tools, .panes-lado-lista-nota .bundle-tools { display: flex !important; }
+  .panes-lista-nota .bundle-tools > .btn, .panes-lado-lista-nota .bundle-tools > .btn { flex: 1; padding-inline: 0.625rem; white-space: nowrap; }
+  .panes-lista-nota .bundle-tools > .tool, .panes-lado-lista-nota .bundle-tools > .tool { width: 2.75rem; min-height: 2.75rem; flex: none; padding: 0; }
+  .panes-lista-nota .bundle-tools > .tool > span, .panes-lado-lista-nota .bundle-tools > .tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .bundle-tools > .btn { white-space: nowrap; }
+  /* La cubierta llega hasta el borde de arriba, como en el teléfono. */
+  .app-root[data-panes] :is(.panes-lista-nota, .panes-lado-lista-nota) .pane-lista > .page { padding-top: 0; }
+  .app-root[data-panes] .select-bar { position: sticky; bottom: 0.75rem; margin-top: 1rem; border-radius: 20px; padding-bottom: 0.375rem; }
+  .tray-area { min-height: 26vh; }
+  /* Unas 85 letras por renglón, con cualquier tamaño de letra. */
+  .page-note .md-body { max-width: 38em; }
+  @container (min-width: 40rem) {
+    .bundle-tools > .tool { min-width: 7rem; }
+    .board { gap: 0.875rem; }
+  }
+  @container (min-width: 60rem) {
+    .list-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .list-cols > :nth-child(2) { border-top: 0; }
+    .list-cols > :nth-child(odd) { border-right: 1px solid var(--border); }
+    .page-note { max-width: 65rem; }
+    .note-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20.5rem; gap: 1.5rem; align-items: start; }
+    .note-text { min-height: 60vh; }
+    .note-cols .quick { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    /* Las columnas del tablero se reparten el ancho; si no caben, corre a los lados. */
+    .board-col { flex: 1 0 15.5rem; max-width: 26rem; }
+  }
+  @container (min-width: 56rem) {
+    .cols { columns: 2; column-gap: 1.75rem; }
+    .cols > * { break-inside: avoid; margin-top: 0 !important; padding-top: 1.25rem; }
+    .tray-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(23rem, 30rem); gap: 1.5rem; align-items: start; }
+    .tray-text { position: sticky; top: 0; }
+    .tray-area { min-height: 62vh; }
+  }
+  @container (min-width: 62rem) {
+    .home-cols { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 2rem; align-items: start; }
+    .home-side { grid-column: 2; grid-row: 1; }
+    .home-side + * { grid-column: 1; grid-row: 1; }
+    .home-side:empty { display: none; }
+    .home-side:empty + * { grid-column: 1 / -1; }
+  }
+  @container (min-width: 84rem) {
+    .cols { columns: 3; }
+  }
+  /* Con ratón o lápiz encima, la nota responde antes de tocarla. */
+  @media (hover: hover) {
+    .note-card:hover > .card { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
   }
 }
 

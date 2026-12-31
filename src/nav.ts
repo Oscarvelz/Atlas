@@ -48,7 +48,11 @@ interface Overlay { close: () => void }
 interface Entry { atlasPrev?: string | null; atlasOverlay?: boolean }
 
 let current: Screen = fromHash(window.location.hash);
-let notify: (s: Screen) => void = () => {};
+const listeners = new Set<(s: Screen) => void>();
+const notify = (s: Screen) => listeners.forEach((l) => l(s));
+/** Con paneles, pasar de una nota a otra de al lado no apila pasos de «atrás». */
+let beside = false;
+export const setBeside = (v: boolean) => { beside = v; };
 const overlays: Overlay[] = [];
 /** Pasos del historial de ventanas que ya se cerraron con su propio botón. */
 let stale = 0;
@@ -67,8 +71,12 @@ function show(s: Screen): void {
 export function go(s: Screen): void {
   const hash = toHash(s);
   if (hash === toHash(current)) return show(s);
-  const entry: Entry = { atlasPrev: toHash(current) };
-  rewind(0, () => window.history.pushState(entry, "", hash));
+  const swap = beside && ((current.name === "note" && s.name === "note" && current.bundleId === s.bundleId) || (current.name === "bundle" && s.name === "bundle"));
+  const from = toHash(current);
+  rewind(0, () => {
+    if (swap) window.history.replaceState({ atlasPrev: state().atlasPrev ?? null } satisfies Entry, "", hash);
+    else window.history.pushState({ atlasPrev: from } satisfies Entry, "", hash);
+  });
   show(s);
 }
 
@@ -183,10 +191,9 @@ export const native = () => w.AtlasNative;
 export function useScreen(): Screen {
   const [screen, setScreen] = useState<Screen>(current);
   useEffect(() => {
-    notify = setScreen;
-    return () => {
-      notify = () => {};
-    };
+    listeners.add(setScreen);
+    setScreen(current);
+    return () => void listeners.delete(setScreen);
   }, []);
   return screen;
 }

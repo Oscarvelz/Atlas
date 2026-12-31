@@ -15,6 +15,8 @@ import {
   type Bundle, type Note, type State, type Tag,
 } from "./lib";
 import { go, up, useOverlay } from "./nav";
+import { Over } from "./Over";
+import { carrying, startCarry, useFileDrop, usePanes } from "./Panes";
 import { pinShortcut } from "./phone";
 import { ReminderSheet } from "./Reminders";
 import { can } from "./shell";
@@ -62,7 +64,7 @@ export function boardTags(state: State, b: Bundle): Tag[] {
   return b.boardColumns.map((id) => state.tags.find((t) => t.id === id)).filter((t) => t != null);
 }
 
-export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) {
+export function BundleView({ state, bundle, openId = null }: { state: State; bundle: Bundle; openId?: number | null }) {
   const board = bundle.board;
   const [ordering, setOrdering] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -71,7 +73,8 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
   const [query, setQuery] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState<File[] | null>(null);
+  const files = useFileDrop(setUploadOpen);
   const [wheel, setWheel] = useState<"bundle" | Note | null>(null);
   const [menuId, setMenuId] = useState<number | null>(null);
   const [remindId, setRemindId] = useState<number | null>(null);
@@ -158,11 +161,14 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
   const some = (ids: number[] | null) => (ids ? inBundle.filter((n) => ids.includes(n.id)) : []);
   const openNote = (id: number) => go({ name: "note", bundleId: bundle.id, noteId: id });
   const addNote = (withTags?: number[]) => createNote.mutate({ bundleId: bundle.id, tagIds: withTags }, { onSuccess: (r) => openNote(r.id) });
+  // Si las elegidas se fueron a otro bundle, la selección se cierra sola.
+  const emptied = picked != null && picked.length > 0 && !picked.some((id) => state.notes.some((n) => n.id === id && n.bundleId === bundle.id && !n.trashed));
+  useEffect(() => { if (emptied) setPicked(null); }, [emptied]);
   const toggle = (id: number) => setPicked((p) => (p ? (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]) : [id]));
 
   return (
-    <main className="page page-wide">
-      <header className="cover -mx-4 rounded-none sm:mx-0 sm:mt-3 sm:rounded-2xl" style={coverStyle(bundle.color)}>
+    <main className={`page page-wide ${files.over ? "drop-here" : ""}`} {...files.handlers}>
+      <header className="cover -mx-4 rounded-none @[40rem]:mx-0 @[40rem]:mt-3 @[40rem]:rounded-2xl" style={coverStyle(bundle.color)}>
         <Contours seed={bundle.id} />
         <div className="flex items-center px-3.5 pt-1.5">
           <BackButton label="Volver a los bundles" onClick={up} />
@@ -184,14 +190,14 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
         </div>
       </header>
 
-      <div className="mt-3.5 grid grid-cols-4 gap-2 sm:flex sm:items-stretch">
-        <button type="button" onClick={() => addNote()} className="btn btn-main col-span-4 sm:px-6">
+      <div className="bundle-tools mt-3.5 grid grid-cols-4 gap-2 @[40rem]:flex @[40rem]:items-stretch">
+        <button type="button" onClick={() => addNote()} className="btn btn-main col-span-4 @[40rem]:px-6">
           <Plus size={19} aria-hidden /> {bundle.itemOne ? `Añadir ${bundle.itemOne}` : "Nota nueva"}
         </button>
-        <button type="button" onClick={() => setBatchOpen(true)} className="tool sm:min-w-28"><Layers size={19} aria-hidden /> Crear muchas</button>
-        <button type="button" onClick={() => setUploadOpen(true)} className="tool sm:min-w-28"><Upload size={19} aria-hidden /> Subir archivos</button>
-        <button type="button" aria-pressed={board} onClick={() => { setPicked(null); updateBundle.mutate({ id: bundle.id, board: !board }); }} className="tool sm:min-w-28"><KanbanSquare size={19} aria-hidden /> Tablero</button>
-        <button type="button" onClick={() => (inBundle.length > 0 ? setWheel("bundle") : say("Este bundle no tiene notas que convertir."))} className="tool sm:min-w-28"><Disc3 size={19} aria-hidden /> Rueda</button>
+        <button type="button" onClick={() => setBatchOpen(true)} className="tool" title="Crear muchas"><Layers size={19} aria-hidden /> <span>Crear muchas</span></button>
+        <button type="button" onClick={() => setUploadOpen([])} className="tool" title="Subir archivos"><Upload size={19} aria-hidden /> <span>Subir archivos</span></button>
+        <button type="button" aria-pressed={board} onClick={() => { setPicked(null); updateBundle.mutate({ id: bundle.id, board: !board }); }} className="tool" title="Tablero"><KanbanSquare size={19} aria-hidden /> <span>Tablero</span></button>
+        <button type="button" onClick={() => (inBundle.length > 0 ? setWheel("bundle") : say("Este bundle no tiene notas que convertir."))} className="tool" title="Rueda"><Disc3 size={19} aria-hidden /> <span>Rueda</span></button>
       </div>
 
       {inBundle.length > 0 ? (
@@ -209,7 +215,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
                   { value: "compacta", label: "", name: "Vista Compacta", icon: <Rows3 size={18} aria-hidden /> },
                 ]}
               />
-              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1 sm:max-w-64" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
+              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1 @[40rem]:max-w-64" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               {bundle.sortMode === "manual" ? (
@@ -249,7 +255,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
       ) : null}
 
       {board ? (
-        <Board columnTags={columnTags} notes={visible} bundle={bundle} onMove={moveInColumn} onOpen={openNote} onAdd={addNote} onSettings={() => setSettingsOpen(true)} buttons={tagButtons} />
+        <Board openId={openId} columnTags={columnTags} notes={visible} bundle={bundle} onMove={moveInColumn} onOpen={openNote} onAdd={addNote} onSettings={() => setSettingsOpen(true)} buttons={tagButtons} />
       ) : visible.length === 0 ? (
         <div className="empty mt-6">
           <p className="section">{inBundle.length === 0 ? "Este bundle está vacío." : q ? "Nada coincide con esa búsqueda." : activeFilter.length > 0 ? "Ninguna nota lleva ese filtro." : "Todas sus notas están archivadas."}</p>
@@ -272,7 +278,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
                 ))}
               </div>
             ) : (
-              <div className={bundle.viewMode === "cuadricula" ? "grid grid-cols-2 gap-2.5 sm:grid-cols-3" : bundle.viewMode === "compacta" ? "card list" : "grid gap-2.5 lg:grid-cols-2"}>
+              <div className={bundle.viewMode === "cuadricula" ? "grid grid-cols-2 gap-2.5 @[40rem]:grid-cols-3 @[60rem]:grid-cols-4 @[76rem]:grid-cols-5 @[92rem]:grid-cols-6" : bundle.viewMode === "compacta" ? "card list list-cols" : "grid gap-2.5 @[46rem]:grid-cols-2 @[72rem]:grid-cols-3 @[96rem]:grid-cols-4"}>
                 {s.notes.map((n, i) => (
                   <NoteCard
                     key={n.id}
@@ -282,7 +288,9 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
                     rankNumber={bundle.rankNumbers ? i + 1 : null}
                     picked={picked ? picked.includes(n.id) : null}
                     onPick={() => toggle(n.id)}
+                    open={openId === n.id}
                     onOpen={() => openNote(n.id)}
+                    onCarry={(x, y) => startCarry(picked?.includes(n.id) ? some(picked) : [n], x, y)}
                     onMenu={() => setMenuId(n.id)}
                     onComplete={(v) => complete(n, v)}
                     buttons={bundle.viewMode === "tarjetas" && !picked ? tagButtons(n) : []}
@@ -303,7 +311,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
       {remind ? <ReminderSheet note={remind} onClose={() => setRemindId(null)} /> : null}
       {sendIds ? <SendSheet state={state} notes={some(sendIds)} from={bundle} onClose={() => setSendIds(null)} onSent={() => setPicked(null)} /> : null}
       {tagIds ? <TagSheet state={state} bundle={bundle} notes={some(tagIds)} onClose={() => { setTagIds(null); setPicked(null); }} /> : null}
-      {uploadOpen ? <SaveSheet state={state} bundle={bundle} onClose={() => setUploadOpen(false)} /> : null}
+      {uploadOpen ? <SaveSheet state={state} bundle={bundle} incoming={uploadOpen.length > 0 ? { files: uploadOpen, text: "", subject: "" } : undefined} onClose={() => setUploadOpen(null)} /> : null}
       {batchOpen ? (
         <BatchSheet tags={tags} initialTags={bundle.defaultTagIds} onClose={() => setBatchOpen(false)} onCreate={(items, asTitle, withTags) => batchCreate.mutate({ bundleId: bundle.id, items, asTitle, tagIds: withTags }, { onSuccess: (r) => { setBatchOpen(false); say(`${plural(r.created, "nota creada", "notas creadas")}.`, { undo: true }); } })} />
       ) : null}
@@ -430,7 +438,8 @@ function useTouch(swipes: [string, string], active: boolean, onSwipe: (what: str
   };
 }
 
-function NoteCard({ note, bundle, tags, rankNumber, picked, onPick, onOpen, onMenu, onComplete, buttons, swipes, onSwipe }: {
+function NoteCard({ note, bundle, tags, rankNumber, picked, open, onPick, onOpen, onCarry, onMenu, onComplete, buttons, swipes, onSwipe }: {
+  open: boolean; onCarry: (x: number, y: number) => void;
   note: Note; bundle: Bundle; tags: Tag[]; rankNumber: number | null; picked: boolean | null; onPick: () => void; onOpen: () => void; onMenu: () => void;
   onComplete: (v: boolean) => void; buttons: TagButton[]; swipes: [string, string]; onSwipe: (what: string) => void;
 }) {
@@ -448,15 +457,16 @@ function NoteCard({ note, bundle, tags, rankNumber, picked, onPick, onOpen, onMe
   const mute = !compact && rows === 0 && note.body.trim() !== "" && note.title !== "";
   const meta = shownTags.length > 0 || note.reminderAt != null || note.reminderPersistent || bundle.showTimestamps || bundle.showCreated || note.archived || mute;
   const touch = useTouch(swipes, picked == null, onSwipe, onPick);
+  const carry = useCarryFrom(onCarry);
   const swiping = touch.dx !== 0;
   return (
-    <div className={`relative ${swiping ? "overflow-hidden" : ""} ${compact ? "" : "rounded-2xl"}`} style={swiping ? { background: touch.ready ? "var(--accent)" : "var(--surface-alt)", color: touch.ready ? "var(--on-accent)" : "var(--dim)" } : undefined}>
+    <div data-note={note.id} {...carry} onContextMenuCapture={(e) => { if (picked == null && window.matchMedia("(pointer: fine)").matches && !carrying()) { e.preventDefault(); onMenu(); } }} className={`note-card relative ${swiping ? "overflow-hidden" : ""} ${compact ? "" : "rounded-2xl"}`} style={swiping ? { background: touch.ready ? "var(--accent)" : "var(--surface-alt)", color: touch.ready ? "var(--on-accent)" : "var(--dim)" } : undefined}>
       {swiping && touch.side ? (
         <span className={`absolute inset-y-0 flex items-center gap-2 px-4 font-bold ${touch.dx > 0 ? "left-0" : "right-0"}`} aria-hidden>{touch.side.icon}{grid ? null : touch.side.label}</span>
       ) : null}
       <article
         className={`relative flex h-full flex-col ${compact ? "" : "card"} ${skin}`}
-        style={{ ...style, ...(compact && !skin ? { background: "var(--surface)" } : {}), ...(swiping ? { transform: `translateX(${touch.dx}px)` } : {}), ...(picked ? { boxShadow: "inset 0 0 0 2.5px var(--accent)" } : {}), touchAction: "pan-y" }}
+        style={{ ...style, ...(compact && !skin ? { background: "var(--surface)" } : {}), ...(swiping ? { transform: `translateX(${touch.dx}px)` } : {}), ...(picked || open ? { boxShadow: "inset 0 0 0 2.5px var(--accent)" } : {}), touchAction: "pan-y" }}
         {...touch.handlers}
       >
         <div className="flex flex-1 items-start">
@@ -467,7 +477,7 @@ function NoteCard({ note, bundle, tags, rankNumber, picked, onPick, onOpen, onMe
               <input type="checkbox" aria-label={`Marcar «${name}» como completa`} checked={note.completed} onChange={(e) => onComplete(e.target.checked)} className="check" />
             </label>
           ) : null}
-          <button type="button" onClick={picked != null ? onPick : onOpen} aria-pressed={picked ?? undefined} className={`flex min-w-0 flex-1 flex-col self-stretch pl-3.5 text-left ${compact ? "min-h-12 py-2.5" : "py-3"} ${picked != null ? "pr-3" : ""}`} aria-label={picked != null ? `Seleccionar ${name}` : `Abrir nota ${name}`}>
+          <button type="button" onClick={picked != null ? onPick : onOpen} aria-pressed={picked ?? undefined} aria-current={open ? "true" : undefined} className={`flex min-w-0 flex-1 flex-col self-stretch pl-3.5 text-left ${compact ? "min-h-12 py-2.5" : "py-3"} ${picked != null ? "pr-3" : ""}`} aria-label={picked != null ? `Seleccionar ${name}` : `Abrir nota ${name}`}>
             <span className="flex items-baseline gap-2">
               {rankNumber != null ? <span className="tiny dim font-bold tabular-nums">{rankNumber}</span> : null}
               <span className="min-w-0 font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: note.completed ? "line-through" : "none", color: note.completed && skin !== "vivid" ? "var(--dim)" : undefined }}>{name}</span>
@@ -500,7 +510,58 @@ function NoteCard({ note, bundle, tags, rankNumber, picked, onPick, onOpen, onMe
   );
 }
 
+/** Tomar una nota para llevarla a otro bundle: con el ratón, al moverla; con el
+    dedo o el lápiz, después de mantenerla tocada. Solo donde caben paneles. */
+function useCarryFrom(onCarry: (x: number, y: number) => void) {
+  const wide = usePanes() > 0;
+  const ref = useRef<HTMLDivElement>(null);
+  const run = useRef(onCarry);
+  run.current = onCarry;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !wide) return;
+    let from: { x: number; y: number; mouse: boolean; at: number } | null = null;
+    let took = false;
+    const down = (e: PointerEvent) => {
+      took = false;
+      from = e.button === 0 ? { x: e.clientX, y: e.clientY, mouse: e.pointerType === "mouse", at: Date.now() } : null;
+    };
+    const move = (e: PointerEvent) => {
+      if (!from || took) return;
+      const far = Math.hypot(e.clientX - from.x, e.clientY - from.y);
+      if (from.mouse ? far > 8 : held() && far > 8) { took = true; run.current(e.clientX, e.clientY); }
+      else if (!from.mouse && !held() && far > 9) from = null;
+    };
+    const held = () => from != null && Date.now() - from.at > 500;
+    const up = () => { from = null; };
+    // Tras mantener tocado, mover el dedo lleva la nota y no desplaza la lista.
+    const hold = (e: TouchEvent) => { if (took || held()) e.preventDefault(); };
+    const click = (e: MouseEvent) => { if (took) { took = false; e.preventDefault(); e.stopPropagation(); } };
+    const native = (e: DragEvent) => e.preventDefault();
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    el.addEventListener("touchmove", hold, { passive: false });
+    el.addEventListener("click", click, true);
+    el.addEventListener("dragstart", native);
+    return () => {
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      el.removeEventListener("touchmove", hold);
+      el.removeEventListener("click", click, true);
+      el.removeEventListener("dragstart", native);
+    };
+  }, [wide]);
+  return { ref };
+}
+
 // ---------- Varias notas a la vez ----------
+
+/** Con paneles la barra se queda dentro del suyo; sin ellos, abajo del todo. */
+const Place = ({ children }: { children: ReactNode }) => (usePanes() > 0 ? <>{children}</> : <Over>{children}</Over>);
 
 function SelectBar({ notes, total, onAll, onClose, onTags, onSend }: { notes: Note[]; total: number; onAll: () => void; onClose: () => void; onTags: () => void; onSend: () => void }) {
   useOverlay(onClose);
@@ -516,7 +577,7 @@ function SelectBar({ notes, total, onAll, onClose, onTags, onSend }: { notes: No
     <button type="button" disabled={none} onClick={run} className="bar-tool" style={danger ? { color: "var(--danger)" } : undefined}>{icon}<span>{label}</span></button>
   );
   return (
-    <div className="select-bar" role="toolbar" aria-label="Acciones de las notas seleccionadas">
+    <Place><div className="select-bar" role="toolbar" aria-label="Acciones de las notas seleccionadas">
       <div className="flex items-center gap-1 pl-3.5 pr-1">
         <span className="min-w-0 flex-1 font-extrabold" aria-live="polite">{none ? "Toca las notas" : plural(notes.length, "seleccionada")}</span>
         <button type="button" onClick={onAll} className="btn btn-sm btn-plain"><CheckCheck size={17} aria-hidden /> {notes.length === total ? "Ninguna" : "Todas"}</button>
@@ -530,7 +591,7 @@ function SelectBar({ notes, total, onAll, onClose, onTags, onSend }: { notes: No
         {tool(archived ? "Devolver" : "Archivar", archived ? <ArchiveRestore size={20} aria-hidden /> : <Archive size={20} aria-hidden />, () => act({ archived: !archived }, archived ? "desarchivada" : "archivada"))}
         {tool("Papelera", <Trash2 size={20} aria-hidden />, () => act({ trashed: true }, "borrada"), true)}
       </div>
-    </div>
+    </div></Place>
   );
 }
 
@@ -538,8 +599,8 @@ function SelectBar({ notes, total, onAll, onClose, onTags, onSend }: { notes: No
 
 interface Column { key: string; id: number | null; label: string; tag: Tag | null; notes: Note[]; all?: boolean }
 
-function Board({ columnTags, notes, bundle, onMove, onOpen, onAdd, onSettings, buttons }: {
-  columnTags: Tag[]; notes: Note[]; bundle: Bundle; onMove: (n: Note, tagId: number | null) => void;
+function Board({ openId, columnTags, notes, bundle, onMove, onOpen, onAdd, onSettings, buttons }: {
+  openId: number | null; columnTags: Tag[]; notes: Note[]; bundle: Bundle; onMove: (n: Note, tagId: number | null) => void;
   onOpen: (id: number) => void; onAdd: (tagIds?: number[]) => void; onSettings: () => void; buttons: (n: Note) => TagButton[];
 }) {
   const [drag, setDrag] = useState<{ note: Note; x: number; y: number; over: string | null } | null>(null);
@@ -581,9 +642,9 @@ function Board({ columnTags, notes, bundle, onMove, onOpen, onAdd, onSettings, b
   }
   const grip = bundle.boardMove !== "lista", select = bundle.boardMove !== "arrastrar";
   return (
-    <div ref={scroller} className="scroll-x -mx-4 mt-4 flex items-start gap-3 px-4 pb-4">
+    <div ref={scroller} className="board scroll-x -mx-4 mt-4 flex items-start gap-3 px-4 pb-4">
       {columns.map((c) => (
-        <section key={c.key} data-col={c.all ? undefined : c.key} className="card w-[17.5rem] shrink-0 p-2.5" style={{ ...(c.tag ? tagStyle(c.tag.color) : {}), ...(drag?.over === c.key ? { borderColor: "var(--accent)", background: "var(--accent-soft)" } : {}) }} aria-label={c.label}>
+        <section key={c.key} data-col={c.all ? undefined : c.key} className="board-col card w-[17.5rem] shrink-0 p-2.5" style={{ ...(c.tag ? tagStyle(c.tag.color) : {}), ...(drag?.over === c.key ? { borderColor: "var(--accent)", background: "var(--accent-soft)" } : {}) }} aria-label={c.label}>
           {bundle.hideColumnHeaders ? null : (
             <h2 className="mb-1 flex items-center gap-2 pl-1 font-extrabold">
               {c.all ? <Layers size={15} aria-hidden className="dim" /> : <span className="dot" aria-hidden />}
@@ -596,7 +657,7 @@ function Board({ columnTags, notes, bundle, onMove, onOpen, onAdd, onSettings, b
             {c.notes.map((n) => {
               const mine = topColumn(n);
               return (
-                <div key={n.id} className="rounded-xl border" style={{ background: "var(--raised)", borderColor: "var(--border)", opacity: drag?.note.id === n.id ? 0.4 : 1 }}>
+                <div key={n.id} data-note={n.id} className="rounded-xl border" style={{ background: "var(--raised)", borderColor: openId === n.id ? "var(--accent)" : "var(--border)", opacity: drag?.note.id === n.id ? 0.4 : 1 }}>
                   <div className="flex items-start">
                     <button type="button" onClick={() => onOpen(n.id)} className="min-w-0 flex-1 py-2.5 pl-3 pr-1 text-left" aria-label={`Abrir nota ${noteName(n)}`}>
                       <span className="block font-bold leading-snug" style={{ overflowWrap: "anywhere", textDecoration: n.completed ? "line-through" : "none" }}>{noteName(n)}</span>
@@ -647,9 +708,9 @@ function Board({ columnTags, notes, bundle, onMove, onOpen, onAdd, onSettings, b
         </section>
       ))}
       {drag ? (
-        <div className="pointer-events-none fixed z-50 max-w-60 rounded-xl px-3 py-2 font-bold" style={{ left: drag.x, top: drag.y, transform: "translate(-85%, -50%) rotate(-2deg)", background: "var(--raised)", boxShadow: "var(--shadow-up)" }}>
+        <Over><div className="pointer-events-none fixed z-50 max-w-60 rounded-xl px-3 py-2 font-bold" style={{ left: drag.x, top: drag.y, transform: "translate(-85%, -50%) rotate(-2deg)", background: "var(--raised)", boxShadow: "var(--shadow-up)" }}>
           {noteName(drag.note)}
-        </div>
+        </div></Over>
       ) : null}
     </div>
   );

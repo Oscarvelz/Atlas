@@ -1,5 +1,5 @@
 /* Atlas — service worker. VERSION es el sello de la publicación. */
-const VERSION = "atlas-1.6.0";
+const VERSION = "atlas-1.7.0";
 /* Todo lo que la app necesita para abrir: build.mjs comprueba que exista. */
 const PRECACHE = [
   "./", "./index.html", "./main.js", "./main.css", "./manifest.webmanifest",

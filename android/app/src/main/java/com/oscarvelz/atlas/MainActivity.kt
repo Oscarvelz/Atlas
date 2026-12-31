@@ -3,27 +3,55 @@ package com.oscarvelz.atlas
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
-import android.content.ContentValues
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.Icon
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
+import android.os.CancellationSignal
 import android.os.Message
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.Html
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.webkit.*
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.lang.ref.WeakReference
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
 
 /**
  * Atlas para Android: un shell fino alrededor de la app web, cargada en vivo
@@ -35,10 +63,17 @@ import java.io.FileOutputStream
  *  - version()
  *  - setChrome(hex): pinta las franjas de la cáscara (estado y navegación)
  *    con el color de fondo de la web, para que sigan a su tema.
- *  - saveFile(name, base64, mime): guarda en Descargas un archivo que la web
- *    generó. Las descargas blob: de la rueda de formatos no pasan por el
- *    DownloadListener del WebView, así que el shell inyecta un gancho que las
- *    intercepta y las entrega por este puente.
+ *  - caps(): qué sabe hacer esta carcasa. La web solo enseña lo que esté aquí,
+ *    así que una carcasa vieja y una web nueva se entienden.
+ *  - setReminders / takeActions: avisos con la app cerrada (Avisos.kt).
+ *  - setWidgets / pinWidget / pin: pantalla de inicio (Widgets.kt).
+ *  - fileStart, fileChunk, fileEnd: un archivo de la web, por trozos, para
+ *    Descargas, para otra app o para el respaldo automático (Archivos.kt).
+ *  - takeShared, readShared, dropShared: lo que otras apps comparten con Atlas.
+ *  - setLock: pide la huella o el PIN del teléfono al abrir.
+ *
+ * Las descargas blob: de la web no pasan por el DownloadListener del WebView,
+ * así que el shell inyecta un gancho que las entrega por este puente.
  */
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -51,8 +86,22 @@ class MainActivity : Activity() {
     @Volatile private var trusted = false
     @Volatile private var pageReady = false
     private var lastBack = 0L
+    private var foto: Uri? = null
+    private var velo: View? = null
+    private var salida = 0L
+    private var preguntando = false
+    private val envio = ArrayList<Uri>()
+    private val abiertos = HashMap<String, Envio>()
+    private class Envio(val file: File, val name: String, val mime: String, val use: String)
 
     companion object {
+        const val HASH = "atlas.hash"
+        @Volatile var viva: WeakReference<MainActivity>? = null
+        private const val CAPS = "avisos,widgets,atajos,compartir,recibir,bloqueo,copias,enlaces,camara,abrir"
+        private const val TOPE = 100_000_000L
+        private val DIRECCION = Regex("^#/(bundle/\\d+(/nota/\\d+)?|nueva/\\d+|avisos|ajustes|bandeja)?$")
+        private const val AUT = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        private const val RQ_PERMISO = 8
         private const val RQ_FILES = 7
         private const val REPO_RELEASES = "https://api.github.com/repos/Oscarvelz/Atlas/releases?per_page=30"
         private const val DL_HOOK = """
@@ -64,14 +113,16 @@ class MainActivity : Activity() {
     var href = a.getAttribute('href') || '';
     if (href.indexOf('blob:') !== 0) return;
     e.preventDefault(); e.stopPropagation();
+    var name = a.getAttribute('download') || 'atlas';
     fetch(href).then(function(r){ return r.blob(); }).then(function(b){
-      var fr = new FileReader();
-      fr.onload = function(){
-        var s = String(fr.result || '');
-        var b64 = s.substring(s.indexOf(',') + 1);
-        try { window.AtlasNative.saveFile(a.getAttribute('download') || 'atlas', b64, b.type || 'application/octet-stream'); } catch (err) {}
-      };
-      fr.readAsDataURL(b);
+      var N = window.AtlasNative, id = N.fileStart(name, b.type || 'application/octet-stream', 'descarga'), at = 0, STEP = 786432;
+      function next(){
+        if (at >= b.size) { N.fileEnd(id); return; }
+        var fr = new FileReader();
+        fr.onload = function(){ var s = String(fr.result || ''); if (N.fileChunk(id, s.substring(s.indexOf(',') + 1))) { at += STEP; next(); } };
+        fr.readAsDataURL(b.slice(at, at + STEP));
+      }
+      if (id) next();
     }).catch(function(){});
   }, true);
 })();
@@ -80,6 +131,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        viva = WeakReference(this)
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -152,7 +204,15 @@ class MainActivity : Activity() {
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
-                fileCb?.onReceiveValue(null); fileCb = cb
+                fileCb?.onReceiveValue(null); fileCb = cb; foto = null
+                if (p.isCaptureEnabled) try {
+                    // La cámara escribe en un archivo prestado, sin pedir permiso de cámara.
+                    val u = Archivos.uri(this@MainActivity, Archivos.nuevo(this@MainActivity, "camara", "foto-${System.currentTimeMillis()}.jpg"))
+                    val i = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, u).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    i.clipData = ClipData.newRawUri("", u)
+                    startActivityForResult(i, RQ_FILES); foto = u
+                    return true
+                } catch (_: Exception) { foto = null }
                 return try { startActivityForResult(p.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), RQ_FILES); true }
                 catch (e: Exception) { fileCb = null; false }
             }
@@ -178,9 +238,18 @@ class MainActivity : Activity() {
         web.setDownloadListener { url, _, _, _, _ ->
             if (url.startsWith("http")) openOutside(Uri.parse(url))
         }
-        if (state != null) web.restoreState(state) else web.loadUrl(home)
+        if (state != null) web.restoreState(state) else web.loadUrl(home + (destino(intent) ?: ""))
+        if (state == null) recibir(intent)
+        if (prefs.getBoolean("bloqueo", false)) { window.addFlags(WindowManager.LayoutParams.FLAG_SECURE); taparYPedir() }
+        Thread { Archivos.barrer(this); Avisos.atender(this); Avisos.fijar(this); Avisos.programar(this) }.start()
         checkUpdate()
     }
+
+    /** Solo direcciones de la propia app: cualquiera puede mandar un Intent. */
+    private fun destino(i: Intent?): String? = i?.getStringExtra(HASH)?.takeIf { DIRECCION.matches(it) }
+
+    private fun js(code: String) = runOnUiThread { if (pageReady) web.evaluateJavascript(code, null) }
+    fun avisarWeb() = js("window.AtlasInbox&&window.AtlasInbox()")
 
     private fun isApp(u: Uri): Boolean {
         val s = u.scheme ?: return false
@@ -203,7 +272,9 @@ class MainActivity : Activity() {
         when (rq) {
             RQ_FILES -> {
                 val cd = d?.clipData
+                val tomada = foto; foto = null
                 val res: Array<Uri>? = if (rc != RESULT_OK) null
+                    else if (tomada != null) arrayOf(tomada)
                     else if (cd != null) Array(cd.itemCount) { cd.getItemAt(it).uri }
                     else WebChromeClient.FileChooserParams.parseResult(rc, d)
                 fileCb?.onReceiveValue(res); fileCb = null
@@ -229,34 +300,304 @@ class MainActivity : Activity() {
             }
         }
 
+        /** La usan las webs anteriores a la 1.6.0; las nuevas mandan por trozos. */
         @JavascriptInterface fun saveFile(name: String, base64: String, mime: String) {
             if (!trusted) return
-            val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "atlas" }
             try {
-                val bytes = Base64.decode(base64, Base64.DEFAULT)
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safe)
-                        put(MediaStore.Downloads.MIME_TYPE, mime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IllegalStateException("sin destino")
-                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("sin salida")
-                } else {
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    FileOutputStream(File(dir, safe)).use { it.write(bytes) }
+                val f = Archivos.nuevo(this@MainActivity, "saliente", name).apply { writeBytes(Base64.decode(base64, Base64.DEFAULT)) }
+                descargar(f, name, mime)
+            } catch (e: Exception) { decir("No se pudo guardar el archivo: ${e.message}") }
+        }
+
+        @JavascriptInterface fun caps(): String = if (trusted) CAPS else ""
+
+        @JavascriptInterface fun status(): String {
+            if (!trusted) return ""
+            val am = getSystemService(AlarmManager::class.java)
+            return JSONObject()
+                .put("notifications", getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+                .put("exact", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
+                .put("battery", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+                .put("lock", prefs.getBoolean("bloqueo", false))
+                .put("canLock", getSystemService(BiometricManager::class.java).canAuthenticate(AUT) == BiometricManager.BIOMETRIC_SUCCESS)
+                .put("widgets", Widgets.puestos(this@MainActivity))
+                .put("lastBackup", prefs.getLong("respaldo", 0L))
+                .put("backups", try { Archivos.respaldos(this@MainActivity).size } catch (_: Exception) { 0 }).toString()
+        }
+
+        @JavascriptInterface fun setReminders(json: String) { if (trusted) try { Avisos.guardar(this@MainActivity, json) } catch (_: Exception) {} }
+        @JavascriptInterface fun takeActions(): String = if (trusted) Avisos.recoger(this@MainActivity) else "[]"
+        @JavascriptInterface fun setWidgets(json: String) { if (trusted) try { Widgets.guardar(this@MainActivity, json) } catch (_: Exception) {} }
+
+        @JavascriptInterface fun ask(what: String) { if (trusted) runOnUiThread { pedir(what) } }
+
+        /** Poner o quitar el bloqueo pide la huella: quien toma prestado el teléfono no lo cambia. */
+        @JavascriptInterface fun setLock(on: Boolean) {
+            if (!trusted || on == prefs.getBoolean("bloqueo", false)) return
+            runOnUiThread {
+                autenticar(if (on) "Poner el bloqueo de Atlas" else "Quitar el bloqueo de Atlas") { ok ->
+                    if (!ok) return@autenticar
+                    prefs.edit().putBoolean("bloqueo", on).commit()
+                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
-                runOnUiThread { Toast.makeText(this@MainActivity, "Guardado en Descargas: $safe", Toast.LENGTH_SHORT).show() }
-            } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this@MainActivity, "No se pudo guardar el archivo: ${e.message}", Toast.LENGTH_LONG).show() }
             }
+        }
+
+        @JavascriptInterface fun pin(json: String): Boolean {
+            if (!trusted) return false
+            val sm = getSystemService(ShortcutManager::class.java)
+            if (!sm.isRequestPinShortcutSupported) return false
+            return try {
+                val o = JSONObject(json)
+                val hash = o.getString("hash").takeIf { DIRECCION.matches(it) } ?: return false
+                val png = Base64.decode(o.optString("icon"), Base64.DEFAULT)
+                val icon = BitmapFactory.decodeByteArray(png, 0, png.size)?.let { Icon.createWithAdaptiveBitmap(it) } ?: Icon.createWithResource(this@MainActivity, R.mipmap.ic_launcher)
+                sm.requestPinShortcut(ShortcutInfo.Builder(this@MainActivity, o.getString("id")).setShortLabel(o.getString("label").take(40).ifBlank { "Atlas" }).setIcon(icon)
+                    .setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction("atlas.ATAJO").putExtra(HASH, hash)).build(), null)
+            } catch (_: Exception) { false }
+        }
+
+        @JavascriptInterface fun pinWidget(): Boolean {
+            if (!trusted) return false
+            val m = AppWidgetManager.getInstance(this@MainActivity)
+            if (!m.isRequestPinAppWidgetSupported) return false
+            runOnUiThread {
+                AlertDialog.Builder(this@MainActivity).setTitle("¿Qué widget?").setItems(arrayOf("Mis bundles", "Las notas de un bundle")) { _, i ->
+                    m.requestPinAppWidget(ComponentName(this@MainActivity, if (i == 0) WidgetBundles::class.java else WidgetNotas::class.java), null, null)
+                }.setNegativeButton("Cancelar", null).show()
+            }
+            return true
+        }
+
+        /* Archivos que salen, por trozos. */
+
+        @JavascriptInterface fun fileStart(name: String, mime: String, use: String): String {
+            if (!trusted || use !in listOf("descarga", "copia", "compartir", "abrir")) return ""
+            val id = java.util.UUID.randomUUID().toString()
+            synchronized(abiertos) { abiertos[id] = Envio(Archivos.nuevo(this@MainActivity, "saliente", name).apply { createNewFile() }, name, mime, use) }
+            return id
+        }
+        @JavascriptInterface fun fileChunk(id: String, base64: String): Boolean {
+            val e = synchronized(abiertos) { abiertos[id] } ?: return false
+            return try { FileOutputStream(e.file, true).use { it.write(Base64.decode(base64, Base64.DEFAULT)) }; true } catch (x: Exception) {
+                synchronized(abiertos) { abiertos.remove(id) }; e.file.delete()
+                decir("No se pudo guardar el archivo: ${x.message}"); false
+            }
+        }
+        @JavascriptInterface fun fileEnd(id: String): Boolean {
+            val e = synchronized(abiertos) { abiertos.remove(id) } ?: return false
+            val yo = this@MainActivity
+            return try {
+                when (e.use) {
+                    "descarga" -> descargar(e.file, e.name, e.mime)
+                    "copia" -> {
+                        Archivos.aDescargas(yo, e.file, e.name, e.mime, "/Atlas"); e.file.delete()
+                        Archivos.conservar(yo, 7)
+                        prefs.edit().putLong("respaldo", System.currentTimeMillis()).apply()
+                    }
+                    "compartir" -> synchronized(envio) { envio.add(Archivos.uri(yo, e.file)) }
+                    else -> {
+                        val u = Archivos.uri(yo, e.file)
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(u, e.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+                    }
+                }
+                true
+            } catch (_: ActivityNotFoundException) { false } catch (x: Exception) { if (e.use != "abrir") decir("No se pudo guardar el archivo: ${x.message}"); false }
+        }
+
+        @JavascriptInterface fun share(title: String, text: String) {
+            if (!trusted) return
+            val uris = synchronized(envio) { ArrayList(envio).also { envio.clear() } }
+            val i = Intent(if (uris.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND)
+            if (text.isNotBlank()) i.putExtra(Intent.EXTRA_TEXT, text)
+            if (title.isNotBlank()) i.putExtra(Intent.EXTRA_SUBJECT, title)
+            if (uris.isEmpty()) i.type = "text/plain" else {
+                val tipos = uris.map { contentResolver.getType(it) ?: "*/*" }.toSet()
+                i.type = tipos.singleOrNull() ?: if (tipos.all { it.startsWith("image/") }) "image/*" else "*/*"
+                if (uris.size > 1) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) else i.putExtra(Intent.EXTRA_STREAM, uris[0])
+                i.clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runOnUiThread { startActivity(Intent.createChooser(i, null)) }
+        }
+
+        /* Lo que otras apps mandaron a Atlas. */
+
+        @JavascriptInterface fun takeShared(): String = if (trusted) prefs.getString("recibido", "[]")!! else "[]"
+        @JavascriptInterface fun readShared(id: String, at: Int, size: Int): String {
+            if (!trusted || !Regex("^[0-9a-f-]{36}$").matches(id)) return ""
+            val f = File(File(cacheDir, "recibido"), id)
+            RandomAccessFile(f, "r").use { r ->
+                r.seek(at.toLong())
+                val b = ByteArray(minOf(size.toLong(), 4_000_000L, r.length() - at).toInt().coerceAtLeast(0))
+                r.readFully(b)
+                return Base64.encodeToString(b, Base64.NO_WRAP)
+            }
+        }
+        @JavascriptInterface fun dropShared() {
+            if (!trusted) return
+            prefs.edit().remove("recibido").commit()
+            File(cacheDir, "recibido").deleteRecursively()
+        }
+
+        @JavascriptInterface fun linkInfo(id: String, url: String) {
+            if (!trusted) return
+            Thread {
+                val r = try { leerEnlace(url) } catch (_: Exception) { null }
+                js("window.AtlasLink&&window.AtlasLink(${JSONObject.quote(id)},${r?.toString()?.replace("\u2028", " ")?.replace("\u2029", " ") ?: "null"})")
+            }.start()
         }
 
         @JavascriptInterface fun atRoot(msg: String) {
             runOnUiThread { leaveOnSecondBack(msg.ifBlank { "Toca atrás otra vez para cerrar Atlas" }) }
         }
+    }
+
+    private fun decir(t: String) = runOnUiThread { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+    private fun descargar(f: File, name: String, mime: String) {
+        Archivos.aDescargas(this, f, name, mime, ""); f.delete()
+        decir("Guardado en Descargas: ${Archivos.limpio(name)}")
+    }
+
+    /* ---------- permisos ---------- */
+
+    private fun pedir(what: String) {
+        try {
+            when (what) {
+                "avisos" -> {
+                    val p = "android.permission.POST_NOTIFICATIONS"
+                    val pedido = prefs.getBoolean("pidioAvisos", false)
+                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED && (!pedido || shouldShowRequestPermissionRationale(p))) {
+                        prefs.edit().putBoolean("pidioAvisos", true).apply()
+                        requestPermissions(arrayOf(p), RQ_PERMISO)
+                    } else if (!getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+                "exacta" -> if (Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                "bateria" -> startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        } catch (_: Exception) { decir("Ábrelo en los ajustes de tu teléfono, en la ficha de Atlas.") }
+    }
+
+    override fun onRequestPermissionsResult(rq: Int, p: Array<out String>, r: IntArray) {
+        super.onRequestPermissionsResult(rq, p, r)
+        if (rq == RQ_PERMISO) Thread { Avisos.fijar(this); Avisos.programar(this) }.start()
+    }
+
+    /* ---------- bloqueo ---------- */
+
+    private fun autenticar(titulo: String, listo: (Boolean) -> Unit) {
+        if (preguntando) return
+        preguntando = true
+        try {
+            BiometricPrompt.Builder(this).setTitle(titulo).setAllowedAuthenticators(AUT).build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) { preguntando = false; listo(true) }
+                override fun onAuthenticationError(code: Int, m: CharSequence?) { preguntando = false; listo(false) }
+            })
+        } catch (_: Exception) { preguntando = false; listo(false) }
+    }
+
+    private fun taparYPedir() {
+        // Si la persona quitó el bloqueo del teléfono, no hay con qué abrir: se entra sin él.
+        if (getSystemService(BiometricManager::class.java).canAuthenticate(AUT) == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
+            prefs.edit().putBoolean("bloqueo", false).commit(); destapar(); return
+        }
+        if (velo == null) {
+            val texto = getColor(R.color.w_texto)
+            velo = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(getColor(R.color.atlas_bg)); isClickable = true
+                addView(TextView(this@MainActivity).apply { text = "Atlas está bloqueada"; textSize = 20f; setTextColor(texto); gravity = Gravity.CENTER; setTypeface(typeface, android.graphics.Typeface.BOLD) })
+                addView(Button(this@MainActivity).apply { text = "Desbloquear"; isAllCaps = false; setOnClickListener { pedirEntrada() } },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (20 * resources.displayMetrics.density).toInt() })
+            }
+            root.addView(velo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            web.visibility = View.INVISIBLE
+        }
+        root.post { pedirEntrada() }
+    }
+    private fun pedirEntrada() = autenticar("Abrir Atlas") { if (it) destapar() }
+    private fun destapar() { velo?.let { root.removeView(it) }; velo = null; web.visibility = View.VISIBLE }
+
+    override fun onStop() { super.onStop(); salida = SystemClock.elapsedRealtime() }
+    override fun onStart() {
+        super.onStart()
+        // Un minuto fuera vuelve a pedirlo; tomar una foto o elegir un archivo no.
+        if (salida > 0 && velo == null && fileCb == null && prefs.getBoolean("bloqueo", false) && SystemClock.elapsedRealtime() - salida > 60_000) taparYPedir()
+    }
+    override fun onResume() { super.onResume(); viva = WeakReference(this); avisarWeb() }
+
+    /* ---------- recibir de otras apps ---------- */
+
+    private fun recibir(i: Intent?) {
+        if (i == null || (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        @Suppress("DEPRECATION")
+        val uris = (if (i.action == Intent.ACTION_SEND) listOfNotNull(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)) else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList())
+            // Solo contenido prestado por otra app; nunca un archivo propio de Atlas.
+            .filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+        val texto = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: ""
+        val asunto = i.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
+        Thread {
+            val dir = File(cacheDir, "recibido").apply { mkdirs() }
+            val files = JSONArray(); var malos = 0
+            for (u in uris.take(100)) try {
+                var name = "archivo"
+                try { contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name } } catch (_: Exception) {}
+                val mime = contentResolver.getType(u) ?: i.type ?: "application/octet-stream"
+                val id = java.util.UUID.randomUUID().toString(); val f = File(dir, id)
+                contentResolver.openInputStream(u)!!.use { inp -> f.outputStream().use { out ->
+                    val b = ByteArray(65536); var n = 0L
+                    while (true) { val k = inp.read(b); if (k < 0) break; n += k; if (n > TOPE) throw IllegalStateException("grande"); out.write(b, 0, k) }
+                } }
+                files.put(JSONObject().put("id", id).put("name", Archivos.limpio(name)).put("mime", mime).put("size", f.length()))
+            } catch (_: Exception) { malos++ }
+            if (malos > 0) decir(if (malos == 1) "Un archivo no se pudo leer o pasa de 100 MB." else "$malos archivos no se pudieron leer o pasan de 100 MB.")
+            if (files.length() == 0 && texto.isBlank()) return@Thread
+            synchronized(this) {
+                val lista = try { JSONArray(prefs.getString("recibido", "[]")) } catch (_: Exception) { JSONArray() }
+                prefs.edit().putString("recibido", lista.put(JSONObject().put("text", texto).put("subject", asunto).put("files", files)).toString()).commit()
+            }
+            avisarWeb()
+        }.start()
+    }
+
+    /* ---------- vista previa de un enlace: se pide a la propia página ---------- */
+
+    private fun traer(url: String, max: Int): Pair<ByteArray, String>? {
+        var u = URL(url)
+        repeat(6) {
+            if (u.protocol != "https") return null
+            // Un enlace no puede usar Atlas para mirar la red de tu casa.
+            if (InetAddress.getAllByName(u.host).any { it.isLoopbackAddress || it.isSiteLocalAddress || it.isLinkLocalAddress || it.isAnyLocalAddress || (it.address.size == 16 && it.address[0].toInt() and 0xfe == 0xfc) }) return null
+            val c = u.openConnection() as HttpURLConnection
+            c.instanceFollowRedirects = false; c.connectTimeout = 6000; c.readTimeout = 6000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; Atlas)"); c.setRequestProperty("Accept-Language", "es,en;q=0.6")
+            try {
+                if (c.responseCode in 300..399) { u = URL(u, c.getHeaderField("Location") ?: return null); return@repeat }
+                if (c.responseCode != 200) return null
+                val out = ByteArrayOutputStream(); val b = ByteArray(16384)
+                c.inputStream.use { while (out.size() < max) { val n = it.read(b); if (n < 0) break; out.write(b, 0, n) } }
+                base = u
+                return out.toByteArray() to (c.contentType ?: "")
+            } finally { c.disconnect() }
+        }
+        return null
+    }
+    private var base: URL? = null
+
+    @Synchronized private fun leerEnlace(url: String): JSONObject? {
+        val (raw, tipo) = traer(url, 700_000) ?: return null
+        if (!tipo.contains("html", true)) return null
+        val cs = Regex("charset=\"?([\\w-]+)", RegexOption.IGNORE_CASE).find(tipo + String(raw, 0, minOf(raw.size, 2048), Charsets.ISO_8859_1))?.groupValues?.get(1)
+        val h = String(raw, try { charset(cs ?: "utf-8") } catch (_: Exception) { Charsets.UTF_8 })
+        val pagina = base!!
+        fun limpio(t: String?, n: Int) = Html.fromHtml(t ?: "", Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim().take(n)
+        val metas = Regex("<meta\\s[^>]*>", RegexOption.IGNORE_CASE).findAll(h).map { it.value }.toList()
+        fun attr(tag: String, k: String) = Regex("\\b$k\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOption.IGNORE_CASE).find(tag)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+        fun meta(vararg ks: String) = ks.firstNotNullOfOrNull { k -> metas.firstOrNull { (attr(it, "property") ?: attr(it, "name")).equals(k, true) }?.let { attr(it, "content") }?.ifBlank { null } }
+        val titulo = limpio(meta("og:title", "twitter:title") ?: Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE).find(h)?.groupValues?.get(1), 160)
+        val img = meta("og:image", "twitter:image")?.let { try { traer(URL(pagina, limpio(it, 2000)).toString(), 4_000_000) } catch (_: Exception) { null } }
+        return JSONObject().put("title", titulo).put("text", limpio(meta("og:description", "description"), 300)).put("site", limpio(meta("og:site_name"), 60).ifBlank { pagina.host.removePrefix("www.") })
+            .put("image", if (img != null && img.second.startsWith("image/")) "data:${img.second.substringBefore(';')};base64," + Base64.encodeToString(img.first, Base64.NO_WRAP) else "")
     }
 
     /* ---------- atrás ---------- */
@@ -270,6 +611,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (velo != null) { moveTaskToBack(true); return }
         if (!pageReady) { plainBack(); return }
         web.evaluateJavascript("(function(){try{return window.AtlasBack?window.AtlasBack():'none'}catch(e){return 'none'}})()") { r ->
             if (r == null || r.contains("none")) plainBack()
@@ -340,6 +682,9 @@ class MainActivity : Activity() {
             }
             return
         }
+        recibir(intent)
+        val h = destino(intent) ?: return
+        if (pageReady) js("window.AtlasOpen?window.AtlasOpen('$h'):(location.hash='$h')") else web.loadUrl(home + h)
     }
 
     override fun onPause() {

@@ -2,4 +2,9 @@
 <resources>
     <color name="atlas_bg">#FAF6EF</color>
     <color name="ic_bg">#B6491F</color>
+    <color name="w_fondo">#FFFDF8</color>
+    <color name="w_velo">#66FFFDF8</color>
+    <color name="w_texto">#2A241D</color>
+    <color name="w_tenue">#5A5043</color>
+    <color name="w_acento">#A03F1A</color>
 </resources>

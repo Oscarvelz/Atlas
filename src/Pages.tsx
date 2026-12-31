@@ -157,11 +157,12 @@ const dayStamp = () => {
 /** Datos de este teléfono que no se copian solos: el respaldo los anota. */
 export const phoneNotes = () => { const p = shellStatus(); return p ? { widgets: p.widgets, lock: p.lock, notifications: p.notifications } : undefined; };
 
-export async function exportEverything(say: (t: string) => void): Promise<void> {
+export async function exportEverything(say: (t: string) => void, refresh?: () => void): Promise<void> {
   try {
     const { data } = await api.exportAll({ phone: phoneNotes() });
     const name = await saveJson(`atlas-respaldo-${dayStamp()}`, data);
     await api.saveSetting({ key: "lastBackup", value: String(Date.now()) });
+    refresh?.();
     say(`Respaldo descargado: ${name}.`);
   } catch (e) {
     say(e instanceof Error ? e.message : "No se pudo hacer el respaldo.");
@@ -343,7 +344,7 @@ export function SettingsPage({ state }: { state: State }) {
         <p className="small dim mb-2.5 mt-1">Tus notas viven solo en este dispositivo. Un respaldo guarda todo en un archivo (notas, fotos, papelera, plantillas, orden y ajustes), y con ese archivo Atlas queda igual aquí o en otro teléfono.</p>
         <div className="card p-3.5">
           <div className="grid gap-2 sm:grid-cols-2">
-            <button type="button" onClick={() => void exportEverything(say)} className="btn btn-main"><Download size={18} aria-hidden /> Exportar todo</button>
+            <button type="button" onClick={() => void exportEverything(say, refresh)} className="btn btn-main"><Download size={18} aria-hidden /> Exportar todo</button>
             <button type="button" onClick={() => fileRef.current?.click()} className="btn"><Upload size={18} aria-hidden /> Importar archivo</button>
           </div>
           <input
@@ -487,7 +488,7 @@ export function SettingsPage({ state }: { state: State }) {
           <p className="small">Trae {plural(pending.bundles, "bundle")} y {plural(pending.notes, "nota")}{pending.from ? `, del ${formatDateTime(pending.from)}` : ""}, con sus ajustes.</p>
           <p className="small dim mt-2">Lo que tienes ahora ({plural(state.bundles.length, "bundle")} y {plural(state.notes.length, "nota")}) sale, y queda una copia en «Copias de los últimos días».</p>
           <div className="mt-4 grid gap-2">
-            <button type="button" onClick={() => void exportEverything(say)} className="btn"><Download size={18} aria-hidden /> Descargar respaldo antes</button>
+            <button type="button" onClick={() => void exportEverything(say, refresh)} className="btn"><Download size={18} aria-hidden /> Descargar respaldo antes</button>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setPending(null)} className="btn">Cancelar</button>
               <button type="button" onClick={() => { runImport(pending.data); setPending(null); }} className="btn btn-danger-full">Reemplazar todo</button>

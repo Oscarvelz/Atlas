@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="atlas_bg">#1D1A16</color>
+    <color name="w_fondo">#27221D</color>
+    <color name="w_velo">#661D1A16</color>
+    <color name="w_texto">#F0E9DC</color>
+    <color name="w_tenue">#C9BDA9</color>
+    <color name="w_acento">#F09A74</color>
+</resources>

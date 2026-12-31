@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { WHEEL_OPTIONS, downloadAs, type Convertible } from "./convert";
+import { Over } from "./Over";
 import { useDialog, useSay } from "./ui";
 
 function polar(r: number, deg: number) {
@@ -37,7 +38,7 @@ export function Wheel({ title, source, onClose }: { title: string; source: () =>
   };
 
   return (
-    <div className="veil" style={{ alignItems: "center", padding: "1rem" }} role="dialog" aria-modal="true" aria-label={`Rueda de formatos para ${title}`} onClick={onClose}>
+    <Over><div className="veil" style={{ alignItems: "center", padding: "1rem" }} role="dialog" aria-modal="true" aria-label={`Rueda de formatos para ${title}`} onClick={onClose}>
       <div ref={ref} tabIndex={-1} onKeyDown={onKeyDown} className="sheet items-center p-4 pt-2" style={{ maxWidth: "24rem", borderRadius: 24 }} onClick={(e) => e.stopPropagation()}>
         <div className="flex w-full items-center gap-2">
           <div className="min-w-0 flex-1">
@@ -82,6 +83,6 @@ export function Wheel({ title, source, onClose }: { title: string; source: () =>
           </foreignObject>
         </svg>
       </div>
-    </div>
+    </div></Over>
   );
 }

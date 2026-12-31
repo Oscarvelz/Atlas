@@ -62,10 +62,11 @@ export function RemindersPage({ state }: { state: State }) {
     ) : null;
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <h1 className="title pt-4">Avisos</h1>
       <p className="small dim mt-1">{can("avisos") ? "Suenan aunque Atlas esté cerrada, y vuelven a ponerse solos si reinicias el teléfono." : "Atlas te avisa mientras está abierta. Cerrada no suena: para una hora crítica, pon también la alarma del teléfono."}</p>
       <PhoneNeeds state={state} only="avisos" />
+      <div className="cols">
       {section("Vencidos", late, true)}
       {section("Permanentes", fixed)}
       {next.length > 0 || open.length > 0 ? null : (
@@ -83,6 +84,7 @@ export function RemindersPage({ state }: { state: State }) {
           {showDone ? <div className="card list mt-1.5">{done.map(row)}</div> : null}
         </section>
       ) : null}
+      </div>
     </main>
   );
 }
@@ -100,7 +102,7 @@ export function TrashPage({ state }: { state: State }) {
   const [confirmOne, setConfirmOne] = useState<Note | null>(null);
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <div className="flex items-center gap-1 pt-2">
         <BackButton label="Volver a Ajustes" onClick={up} />
         <h1 className="title flex-1">Papelera</h1>
@@ -109,7 +111,7 @@ export function TrashPage({ state }: { state: State }) {
       {trashed.length > 0 ? (
         <>
           <p className="small dim mt-1">Se quedan aquí hasta que las borres. Restaurar devuelve cada nota a su bundle.</p>
-          <div className="card list mt-3.5">
+          <div className="card list list-cols mt-3.5">
             {trashed.map((n) => {
               const bundle = state.bundles.find((b) => b.id === n.bundleId);
               return (
@@ -311,9 +313,10 @@ export function SettingsPage({ state }: { state: State }) {
   };
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <h1 className="title pt-4">Ajustes</h1>
 
+      <div className="cols">
       <section className="mt-5">
         <h2 className="section mb-2.5">Aspecto</h2>
         <div className="card space-y-4 p-3.5">
@@ -344,7 +347,7 @@ export function SettingsPage({ state }: { state: State }) {
         <h2 className="section">Respaldo</h2>
         <p className="small dim mb-2.5 mt-1">Tus notas viven solo en este dispositivo. Un respaldo guarda todo en un archivo (notas, fotos, papelera, plantillas, orden y ajustes), y con ese archivo Atlas queda igual aquí o en otro teléfono.</p>
         <div className="card p-3.5">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 @[40rem]:grid-cols-2 @[56rem]:grid-cols-1">
             <button type="button" onClick={() => void exportEverything(say, refresh)} className="btn btn-main"><Download size={18} aria-hidden /> Exportar todo</button>
             <button type="button" onClick={() => fileRef.current?.click()} className="btn"><Upload size={18} aria-hidden /> Importar archivo</button>
           </div>
@@ -476,6 +479,8 @@ export function SettingsPage({ state }: { state: State }) {
                 <p><strong>Compartir con Atlas.</strong> Desde otra app, toca Compartir y elige Atlas: el texto, el enlace o las fotos se guardan en el bundle que digas.</p>
                 <p><strong>Recordatorio.</strong> Una nota puede tener varios. Si se repite, al marcarlo hecho pasa a su próxima fecha.</p>
                 <p><strong>Rueda.</strong> Descarga una nota, un bundle entero o el texto de la bandeja en nueve formatos.</p>
+                <p><strong>Pantalla grande.</strong> En una tableta se ven a la vez los bundles, las notas y la nota abierta. Arrastra la línea que las separa para repartir el espacio, y arrastra una nota hasta otro bundle para mudarla (con el dedo, mantenla tocada antes de moverla).</p>
+                <p><strong>Teclado.</strong> Ctrl+K busca en todo, Alt+N crea una nota, Alt con flecha arriba o abajo pasa a la nota de al lado y Alt con 1 a 4 cambia de sección. Al escribir: Ctrl+B, Ctrl+I, Ctrl+Z y Ctrl+F.</p>
                 <p><strong>Lo que Atlas no hace.</strong> No sincroniza entre dispositivos: para pasar todo a otro, usa el respaldo.{can("avisos") ? "" : " Desde el navegador tampoco suena cerrada ni pone widgets; eso lo hace la app de Android al día."}</p>
               </div>
             ) : null}
@@ -483,6 +488,7 @@ export function SettingsPage({ state }: { state: State }) {
         </div>
         <p className="tiny dim text-center">Atlas {__ATLAS_VERSION__}{phone ? `, app de Android ${native()?.version?.() ?? ""}` : ""}</p>
       </section>
+      </div>
 
       {pending ? (
         <Sheet title="Restaurar este respaldo" onClose={() => setPending(null)}>

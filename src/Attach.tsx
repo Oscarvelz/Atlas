@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   AudioLines, Camera, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Film, Image as ImageIcon, ImagePlus, Link2,
   Paperclip, Pencil, Share2, Trash2, Upload, X,
@@ -8,6 +8,7 @@ import { blobToDataUrl, fileUrl, getFile, isRef, refKey, sizeLabel, storeFile, t
 import { download, noteName, plural, tagsFor, type Attachment, type Bundle, type Note, type State } from "./lib";
 import { go, up } from "./nav";
 import { can, canShare, linkInfo, sendFile, shareOut, type Incoming } from "./shell";
+import { Over } from "./Over";
 import { BackButton, Field, MenuRow, Segmented, Sheet, tagStyle, useDialog, useMut, useSay } from "./ui";
 
 type NewAttachment = Omit<Attachment, "id">;
@@ -129,7 +130,9 @@ export const wantsPreviews = (state: State) => can("enlaces") && state.settings.
 
 // ---------- Adjuntos de una nota ----------
 
-export function AttachmentSection({ state, note }: { state: State; note: Note }) {
+/** Lo que se suelta sobre la nota entra por aquí. */
+export interface AttachmentDrop { add: (files: File[]) => void }
+export function AttachmentSection({ state, note, drop }: { state: State; note: Note; drop?: RefObject<AttachmentDrop | null> }) {
   const addAttachments = useMut(api.addAttachments);
   const deleteAttachment = useMut(api.deleteAttachment);
   const updateAttachment = useMut(api.updateAttachment);
@@ -148,6 +151,7 @@ export function AttachmentSection({ state, note }: { state: State; note: Note })
     setErrors(r.errors);
     if (r.items.length > 0) addAttachments.mutate({ noteId: note.id, items: r.items }, { onSuccess: () => say(`${plural(r.items.length, "archivo guardado", "archivos guardados")} en la nota.`, { undo: true }) });
   };
+  if (drop) drop.current = { add: (f) => void add(f) };
   const remove = (id: number) => deleteAttachment.mutate({ id }, { onSuccess: () => say("Adjunto quitado.", { undo: true }) });
   const visual = note.attachments.filter((a) => a.kind === "imagen" || a.kind === "video");
   const rest = note.attachments.filter((a) => a.kind !== "imagen" && a.kind !== "video");
@@ -157,7 +161,7 @@ export function AttachmentSection({ state, note }: { state: State; note: Note })
     <section className="card mt-3 p-3.5">
       <h2 className="section flex items-center gap-2"><Paperclip size={18} aria-hidden className="dim" /> Adjuntos{note.attachments.length > 0 ? <span className="tiny dim font-bold">{plural(note.attachments.length, "archivo")}</span> : null}</h2>
       {visual.length > 0 ? (
-        <div className={`mt-2.5 grid gap-2 ${visual.length === 1 ? "" : "grid-cols-2 sm:grid-cols-3"}`}>
+        <div className={`mt-2.5 grid gap-2 ${visual.length === 1 ? "" : "grid-cols-2 @[34rem]:grid-cols-3"}`}>
           {visual.map((a, i) => (
             <button key={a.id} type="button" onClick={() => setOpen(i)} aria-label={`Ver ${a.name ?? (a.kind === "video" ? "video" : "imagen")}`} className="relative block overflow-hidden rounded-xl border" style={{ borderColor: "var(--border)" }}>
               <Picture url={a.url} thumb={visual.length > 1 || a.kind === "video"} alt={a.name ?? "Imagen adjunta"} contain={visual.length === 1} className={visual.length === 1 ? "block max-h-96 min-h-24 w-full" : "block aspect-square w-full"} />
@@ -229,7 +233,7 @@ export function AttachmentSection({ state, note }: { state: State; note: Note })
 
 function AudioBar({ url }: { url: string }) {
   const src = useUrl(url);
-  return src ? <audio controls src={src} className="h-10 w-36 sm:w-56" preload="none" /> : null;
+  return src ? <audio controls src={src} className="h-10 w-36 @[34rem]:w-56" preload="none" /> : null;
 }
 
 function RenameSheet({ file, onClose, onSave }: { file: Attachment; onClose: () => void; onSave: (name: string) => void }) {
@@ -288,7 +292,7 @@ export function Viewer({ items, at, onAt, onClose, onRemove, onRename }: { items
   const from = useRef<number | null>(null);
   const jump = (d: -1 | 1) => { if (items[at + d]) { setZoom(false); onAt(at + d); } };
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={a.name || "Imagen"} className="viewer" onKeyDown={(e) => { if (e.key === "ArrowLeft") jump(-1); else if (e.key === "ArrowRight") jump(1); else onKeyDown(e); }}>
+    <Over><div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={a.name || "Imagen"} className="viewer" onKeyDown={(e) => { if (e.key === "ArrowLeft") jump(-1); else if (e.key === "ArrowRight") jump(1); else onKeyDown(e); }}>
       <div className="flex items-center gap-1 px-2 pt-1.5">
         <button type="button" aria-label="Cerrar" onClick={onClose} className="icon-btn"><X size={22} aria-hidden /></button>
         <span className="small min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{a.name}{items.length > 1 ? ` (${at + 1} de ${items.length})` : ""}</span>
@@ -314,7 +318,7 @@ export function Viewer({ items, at, onAt, onClose, onRemove, onRename }: { items
         {onRemove ? <button type="button" aria-label="Quitar de la nota" onClick={() => onRemove(a.id)} className="icon-btn"><Trash2 size={20} aria-hidden /></button> : null}
         <button type="button" aria-label="Siguiente" disabled={at === items.length - 1} onClick={() => jump(1)} className="icon-btn"><ChevronRight size={22} aria-hidden /></button>
       </div>
-    </div>
+    </div></Over>
   );
 }
 
@@ -441,7 +445,7 @@ export function FilesPage({ state }: { state: State }) {
   const list = filter === "enlaces" ? links : filter === "otros" ? others : filter === "todo" ? [...others, ...links] : [];
   const showPics = filter === "todo" || filter === "fotos";
   return (
-    <main className="page">
+    <main className="page page-wide">
       <div className="flex items-center gap-1 pt-2">
         <BackButton label="Volver a Ajustes" onClick={up} />
         <h1 className="title flex-1">Archivos</h1>
@@ -453,7 +457,7 @@ export function FilesPage({ state }: { state: State }) {
         <div className="empty mt-6"><p className="section">Todavía no hay archivos.</p><p className="small dim mt-1.5">Abre una nota y toca «Fotos y videos», o sube varios desde un bundle.</p></div>
       )}
       {showPics && visual.length > 0 ? (
-        <div className="mt-4 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+        <div className="mt-4 grid grid-cols-3 gap-1.5 @[34rem]:grid-cols-5 @[60rem]:grid-cols-7 @[80rem]:grid-cols-9">
           {visual.map(({ a, n }, i) => (
             <button key={a.id} type="button" onClick={() => setOpen(i)} aria-label={`Ver ${a.name ?? "imagen"}, de ${noteName(n)}`} className="relative overflow-hidden rounded-xl">
               <Picture url={a.url} thumb alt="" className="block aspect-square w-full" />
@@ -463,7 +467,7 @@ export function FilesPage({ state }: { state: State }) {
         </div>
       ) : null}
       {list.length > 0 ? (
-        <div className="card list mt-4">
+        <div className="card list mt-4 list-cols">
           {list.map(({ a, n }) => (
             <div key={a.id} className="flex items-center">
               <button type="button" onClick={() => go({ name: "note", bundleId: n.bundleId, noteId: n.id })} className="row min-w-0 flex-1">

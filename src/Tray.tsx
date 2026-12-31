@@ -105,7 +105,7 @@ export function Tray() {
   const group = (title: string, items: Transform[]) => (
     <div>
       <h3 className="label dim">{title}</h3>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 @[40rem]:grid-cols-3">
         {items.map((t) => (
           <button key={t.label} type="button" disabled={!text} onClick={() => change(t.apply(text), "")} className="btn btn-sm">{t.label}</button>
         ))}
@@ -114,10 +114,11 @@ export function Tray() {
   );
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <h1 className="title pt-4">Bandeja desechable</h1>
       <p className="small dim mt-1">Pega un texto, arréglalo y llévatelo. Nada de aquí entra en tus bundles.</p>
 
+      <div className="tray-cols"><div className="tray-text">
       <div className="card mt-3.5 overflow-hidden">
         <label className="sr-only" htmlFor="tray-text">Texto desechable</label>
         <textarea
@@ -130,8 +131,7 @@ export function Tray() {
             setText(e.target.value);
           }}
           placeholder="Pega o escribe el texto aquí"
-          className="bare md-body block resize-y p-3.5"
-          style={{ minHeight: "26vh" }}
+          className="tray-area bare md-body block resize-y p-3.5"
         />
         <div className="flex items-center gap-1 border-t py-1 pl-3.5 pr-1" style={{ borderColor: "var(--border)" }}>
           <span className="tiny dim flex-1 font-semibold">{counts}</span>
@@ -145,6 +145,7 @@ export function Tray() {
         <button type="button" onClick={() => setWheelOpen(true)} disabled={!text} className="btn"><Disc3 size={18} aria-hidden /> Abrir la rueda</button>
       </div>
 
+      </div><div>
       <section className="card mt-4 space-y-4 p-3.5" aria-label="Cambios de un toque">
         {group("Texto", TEXT)}
         {group("Renglones", LINES)}
@@ -163,6 +164,7 @@ export function Tray() {
         <Toggle label="Borrar sola al copiar" hint="Al copiar, la bandeja se vacía." checked={autoDelete} onChange={setAutoDelete} />
         <button type="button" onClick={() => setConfirmClear(true)} disabled={!text} className="btn btn-danger mt-2 w-full"><Trash2 size={18} aria-hidden /> Borrar todo</button>
       </section>
+      </div></div>
 
       {confirmClear ? (
         <Confirm title="Borrar todo el texto" message="La bandeja queda vacía. Aquí no hay papelera." confirmLabel="Borrar todo" onCancel={() => setConfirmClear(false)} onConfirm={() => { clear(); setConfirmClear(false); }} />

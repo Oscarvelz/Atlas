@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSPro
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Archive, ArchiveRestore, Bold, BookOpen, Check, ChevronDown, ChevronUp, Code, Copy, Disc3, FolderInput, Heading2,
-  Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, MoreVertical, Pencil, Pin, Quote, Redo2,
+  Italic, LayoutTemplate, Link2, List, ListChecks, ListOrdered, Maximize2, Minimize2, MoreVertical, Pencil, Pin, Quote, Redo2,
   Search, Share2, Strikethrough, Tag as TagIcon, Trash2, TriangleAlert, Undo2, X,
 } from "lucide-react";
 import { api, storage } from "./api";
 import { noteSource } from "./convert";
 import { SendSheet, TagButtons, useTagButtons } from "./Actions";
-import { AttachmentSection } from "./Attach";
+import { AttachmentSection, type AttachmentDrop } from "./Attach";
+import { scrollerOf, useFileDrop } from "./Panes";
 import { renderMarkdown, stripMarkdown } from "./docs";
 import { NOTE_COLORS, fold, formatDateTime, plural, tagsFor, type Bundle, type Note, type State, type Tag } from "./lib";
 import { go } from "./nav";
@@ -104,7 +105,7 @@ function caretTop(ta: HTMLTextAreaElement, pos: number): number {
   return top;
 }
 
-export function NoteEditor({ state, note, bundle, onBack }: { state: State; note: Note; bundle: Bundle; onBack: () => void }) {
+export function NoteEditor({ state, note, bundle, onBack, alone = null, onAlone }: { state: State; note: Note; bundle: Bundle; onBack: () => void; alone?: boolean | null; onAlone?: () => void }) {
   const [title, setTitle] = useState(note.title);
   const [body, setBody] = useState(note.body);
   const [reading, setReading] = useState(bundle.openInReading && note.body !== "");
@@ -255,15 +256,19 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
     const ta = taRef.current;
     if (!ta) return;
     const fit = () => {
-      const y = window.scrollY;
+      const box = scrollerOf(ta);
+      const y = box.scrollTop;
       ta.style.height = "auto";
       ta.style.height = `${ta.scrollHeight}px`;
-      if (window.scrollY !== y) window.scrollTo(0, y);
+      if (box.scrollTop !== y) box.scrollTop = y;
     };
     fit();
     void document.fonts?.ready.then(fit);
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    // Cambia de ancho al girar, al partir la pantalla y al mover el separador.
+    let width = ta.clientWidth;
+    const watch = new ResizeObserver(() => { if (ta.clientWidth !== width) { width = ta.clientWidth; fit(); } });
+    watch.observe(ta);
+    return () => watch.disconnect();
   }, [body, reading, textSize, state.settings.lineHeight, state.settings.font]);
 
   const applyTool = (tool: Tool) => {
@@ -324,7 +329,9 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
     if (!ta || pos == null) return;
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos + needle.length);
-    window.scrollTo({ top: ta.getBoundingClientRect().top + window.scrollY + caretTop(ta, pos) - window.innerHeight / 3 });
+    const box = scrollerOf(ta);
+    const top = box === document.scrollingElement ? 0 : box.getBoundingClientRect().top;
+    box.scrollTo({ top: ta.getBoundingClientRect().top - top + box.scrollTop + caretTop(ta, pos) - box.clientHeight / 3 });
   };
 
   const tickBox = (line: number, done: boolean) => {
@@ -355,6 +362,20 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
 
   const { of: tagButtons, sheet: tagSheet } = useTagButtons(state, bundle, leaveThen);
   const words = useMemo(() => (body.trim() ? body.trim().split(/\s+/).length : 0), [body]);
+  const drop = useRef<AttachmentDrop>(null);
+  const files = useFileDrop((f) => drop.current?.add(f));
+  const openFind = useRef(() => {});
+  openFind.current = () => { setFindOpen(true); setFindIndex(-1); requestAnimationFrame(() => findRef.current?.select()); };
+  const findRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f" || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      openFind.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const share = async () => {
     setMenuOpen(false);
     flush();
@@ -373,15 +394,16 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   const tint = bundle.coloredNotes && note.color ? ({ "--tint": note.color } as CSSProperties) : undefined;
 
   return (
-    <main className="page">
+    <main className={`page page-note ${files.over ? "drop-here" : ""}`} {...files.handlers}>
       <div className="sticky top-0 z-20 -mx-4 px-4 pb-1 pt-1.5" style={{ background: "var(--bg)" }}>
         <div className="flex items-center">
           <BackButton label="Volver al bundle" onClick={onBack} />
           <span className="tiny flex min-w-0 flex-1 items-center gap-1 font-bold" aria-live="polite" style={{ color: status.saved ? "var(--sage)" : "var(--danger)" }}>
             {conflict ? <span style={{ color: "var(--danger)" }}>Guardado en pausa</span> : !status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
           </span>
+          {alone != null ? <button type="button" aria-label={alone ? "Ver también la lista de notas" : "Ver solo esta nota"} title={alone ? "Ver también la lista" : "Ver solo esta nota"} aria-pressed={alone} onClick={onAlone} className="icon-btn">{alone ? <Minimize2 size={19} aria-hidden /> : <Maximize2 size={19} aria-hidden />}</button> : null}
           <button type="button" aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"} aria-pressed={note.pinned} title={note.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })} className="icon-btn"><Pin size={20} aria-hidden /></button>
-          <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="icon-btn"><Search size={20} aria-hidden /></button>
+          <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto (Ctrl+F)" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="icon-btn"><Search size={20} aria-hidden /></button>
           <button type="button" aria-label="Abrir la rueda de formatos" title="Convertir a otro formato" onClick={() => setWheelOpen(true)} className="icon-btn"><Disc3 size={20} aria-hidden /></button>
           <button type="button" aria-label="Más acciones de la nota" title="Más acciones" onClick={() => setMenuOpen(true)} className="icon-btn -mr-2.5"><MoreVertical size={20} aria-hidden /></button>
         </div>
@@ -402,7 +424,7 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         </div>
         {findOpen ? (
           <form className="flex items-center gap-1 pb-1 pt-1" onSubmit={(e) => { e.preventDefault(); jump(1); }}>
-            <input autoFocus aria-label="Texto a buscar en la nota" type="search" enterKeyHint="search" value={findText} onChange={(e) => { setFindText(e.target.value); setFindIndex(-1); }} placeholder="Buscar en esta nota" className="field min-w-0 flex-1" />
+            <input ref={findRef} autoFocus aria-label="Texto a buscar en la nota" type="search" enterKeyHint="search" value={findText} onChange={(e) => { setFindText(e.target.value); setFindIndex(-1); }} placeholder="Buscar en esta nota" className="field min-w-0 flex-1" />
             <span className="tiny dim min-w-14 px-1 text-center font-bold" aria-live="polite">{needle ? (total ? `${findIndex < 0 ? "" : `${findIndex + 1} de `}${total}` : "Nada") : ""}</span>
             <button type="button" aria-label="Resultado anterior" disabled={total === 0} onClick={() => jump(-1)} className="icon-btn"><ChevronUp size={20} aria-hidden /></button>
             <button type="submit" aria-label="Resultado siguiente" disabled={total === 0} className="icon-btn"><ChevronDown size={20} aria-hidden /></button>
@@ -420,6 +442,7 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
           </div>
         </div>
       ) : null}
+      <div className="note-cols"><div className="min-w-0">
       <p className="tiny mt-1.5 flex items-center gap-1.5 font-bold" style={tagStyle(bundle.color)}>
         <span className="dot" aria-hidden /> <span style={{ color: "var(--t-soft)", overflowWrap: "anywhere" }}>{bundle.name}</span>
       </p>
@@ -465,6 +488,11 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
             onKeyDown={(e) => {
               if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
               const k = e.key.toLowerCase();
+              const tool = k === "b" ? TOOLS[0] : k === "i" ? TOOLS[1] : undefined;
+              if (tool && !e.shiftKey) {
+                e.preventDefault();
+                return applyTool(tool);
+              }
               if (k === "z" || k === "y") {
                 e.preventDefault();
                 if (k === "y" || e.shiftKey) travel("future", "past");
@@ -472,7 +500,7 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
               }
             }}
             placeholder="Escribe aquí"
-            className="bare md-body mt-2.5 block min-h-[34vh] resize-none overflow-hidden"
+            className="bare md-body mt-2.5 note-text block min-h-[34vh] resize-none overflow-hidden"
           />
         </div>
       )}
@@ -480,10 +508,12 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
       <p className="tiny dim mt-1.5 text-right font-semibold tabular-nums">{plural(words, "palabra")} · {plural([...body].length, "letra")}</p>
       <TagButtons buttons={tagButtons(note)} />
 
+      </div><div className="min-w-0">
       <TagSection bundle={bundle} tags={tags} note={note} onCompleted={setCompleted} task={noteTags.some((t) => t.isTask) || note.completed} />
       <ReminderSection note={note} />
-      <AttachmentSection state={state} note={note} />
+      <AttachmentSection state={state} note={note} drop={drop} />
       <p className="tiny dim mt-4 text-center">Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}</p>
+      </div></div>
 
       {menuOpen ? (
         <Sheet title={title || "Sin título"} onClose={() => setMenuOpen(false)}>

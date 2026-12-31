@@ -100,7 +100,7 @@ export function Home({ state }: { state: State }) {
   const menuIndex = menu ? neighbours(menu).findIndex((b) => b.id === menu.id) : -1;
 
   const cards = (bundles: Bundle[]) => inList ? (
-    <div className="card list">
+    <div className="card list list-cols">
       {bundles.map((b) => (
         <div key={b.id} className="flex items-center" style={tagStyle(b.color)}>
           <button type="button" onClick={() => go({ name: "bundle", bundleId: b.id })} aria-label={`Abrir bundle ${b.name}`} className="row min-w-0 flex-1">
@@ -115,7 +115,7 @@ export function Home({ state }: { state: State }) {
       ))}
     </div>
   ) : (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 @[40rem]:grid-cols-3 @[62rem]:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))]">
       {bundles.map((b) => (
         <article key={b.id} className="cover flex flex-col" style={coverStyle(b.color)}>
           <Contours seed={b.id} />
@@ -136,7 +136,7 @@ export function Home({ state }: { state: State }) {
   const noteList = (title: string, notes: Note[]) => (
     <section className="mt-6">
       <h2 className="section mb-2.5">{title}</h2>
-      <div className="card list md:grid md:grid-cols-2">
+      <div className="card list @[48rem]:grid @[48rem]:grid-cols-2 @[62rem]:block">
         {notes.map((note) => {
           const b = bundleName(note.bundleId);
           return (
@@ -196,7 +196,7 @@ export function Home({ state }: { state: State }) {
           ) : null}
           <h2 className="section mb-2.5">{plural(found.notes.length, "nota")}</h2>
           {found.notes.length > 0 ? (
-            <div className="card list">
+            <div className="card list list-cols">
               {found.notes.slice(0, limit).map((note) => {
                 const b = bundleName(note.bundleId);
                 return (
@@ -224,11 +224,14 @@ export function Home({ state }: { state: State }) {
           ) : null}
         </section>
       ) : (
-        <>
+        <div className="home-cols">
+          <div className="home-side">
           {view.homePinned !== "no" && pinned.length > 0 ? noteList("Fijadas", pinned.slice(0, 6)) : null}
           {view.homeRecent !== "no" && recent.length > 0 ? noteList("Recientes", recent) : null}
+          </div>
+          <div className="min-w-0">
 
-          <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex">
+          <div className="mt-6 grid grid-cols-2 gap-2.5 @[40rem]:flex">
             <button type="button" onClick={() => setCreateIn({ groupId: null })} className="btn btn-main"><Plus size={19} aria-hidden /> Bundle nuevo</button>
             <button type="button" onClick={() => setGroupForm(true)} className="btn"><FolderPlus size={19} aria-hidden /> Grupo nuevo</button>
           </div>
@@ -288,7 +291,8 @@ export function Home({ state }: { state: State }) {
               {showArchived ? <div className="mt-2">{cards(archived)}</div> : null}
             </section>
           ) : null}
-        </>
+          </div>
+        </div>
       )}
 
       {createIn ? (

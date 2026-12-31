@@ -41,6 +41,8 @@ let W, D, rec;
 const store = () => JSON.parse(localStorage.getItem("atlas.v1") || "null");
 const note = (id) => store().notes.find((n) => n.id === id);
 async function open(data, hash = "", tray) {
+  // Primero se cierra la página anterior: al irse guarda lo suyo.
+  const blank = new Promise((r) => (fr.onload = r)); fr.src = "about:blank"; await blank;
   if (data !== undefined) { if (data === null) localStorage.removeItem("atlas.v1"); else localStorage.setItem("atlas.v1", typeof data === "string" ? data : JSON.stringify(data)); }
   sessionStorage.clear(); if (tray) sessionStorage.setItem("atlas.tray", tray);
   const loaded = new Promise((r) => (fr.onload = r));

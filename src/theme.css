@@ -286,6 +286,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
     .page-note { max-width: 65rem; }
     .note-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20.5rem; gap: 1.5rem; align-items: start; }
     .note-text { min-height: 60vh; }
+    .note-cols .quick { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
     /* Las columnas del tablero se reparten el ancho; si no caben, corre a los lados. */
     .board-col { flex: 1 0 15.5rem; max-width: 26rem; }
   }

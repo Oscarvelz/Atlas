@@ -144,7 +144,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   /* ---------- Campos ---------- */
   .field { width: 100%; min-height: 2.75rem; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 0.5rem 0.875rem; font-size: 1rem; }
   select.field { padding-right: 2rem; }
-  .field.sort-pick { font-size: 0.9375rem; background: var(--surface); padding-inline: 0.75rem 0.25rem; }
+  .field.sort-pick { font-size: 0.875rem; background: var(--surface); padding-inline: 0.5rem 0; }
   .field::placeholder, .bare::placeholder { color: var(--dim); opacity: 1; }
   .field:disabled { opacity: 0.5; }
   .bare { width: 100%; background: transparent; outline: none; }
@@ -270,7 +270,6 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   .panes-lista-nota .bundle-tools > .tool > span, .panes-lado-lista-nota .bundle-tools > .tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   .bundle-tools > .btn { white-space: nowrap; }
-  .app-root[data-panes] :is(.panes-lista-nota, .panes-lado-lista-nota) .sort-pick { padding-inline: 0.5rem 0; font-size: 0.875rem; }
   /* La cubierta llega hasta el borde de arriba, como en el teléfono. */
   .app-root[data-panes] :is(.panes-lista-nota, .panes-lado-lista-nota) .pane-lista > .page { padding-top: 0; }
   .app-root[data-panes] .select-bar { position: sticky; bottom: 0.75rem; margin-top: 1rem; border-radius: 20px; padding-bottom: 0.375rem; }
@@ -278,6 +277,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   /* Unas 85 letras por renglón, con cualquier tamaño de letra. */
   .page-note .md-body { max-width: 38em; }
   @container (min-width: 40rem) {
+    .field.sort-pick { font-size: 0.9375rem; padding-inline: 0.75rem 0.25rem; }
     .bundle-tools > .tool { min-width: 7rem; }
     .board { gap: 0.875rem; }
   }

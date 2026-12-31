@@ -52,3 +52,6 @@ original de la app, respaldada por `localStorage` (clave `atlas.v1`). Si esos da
 no se pueden leer, se apartan intactos en `atlas.v1.rescate` antes de escribir nada.
 Los formatos se generan en `src/docs.ts` y la navegación con historial, incluido el
 botón «atrás» de Android (`window.AtlasBack`), vive en `src/nav.ts`.
+
+En `src/theme.css` va un solo `color-mix` por regla: el compilador de estilos pierde
+el segundo. `bun run typecheck` revisa los tipos.

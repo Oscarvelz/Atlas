@@ -136,7 +136,7 @@ export function Home({ state }: { state: State }) {
   const noteList = (title: string, notes: Note[]) => (
     <section className="mt-6">
       <h2 className="section mb-2.5">{title}</h2>
-      <div className="card list @[48rem]:grid @[48rem]:grid-cols-2 @[62rem]:block">
+      <div className="card list pair @[48rem]:grid @[48rem]:grid-cols-2 @[62rem]:block">
         {notes.map((note) => {
           const b = bundleName(note.bundleId);
           return (

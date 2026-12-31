@@ -215,7 +215,7 @@ export function BundleView({ state, bundle, openId = null }: { state: State; bun
                   { value: "compacta", label: "", name: "Vista Compacta", icon: <Rows3 size={18} aria-hidden /> },
                 ]}
               />
-              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1 @[40rem]:max-w-64" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
+              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field sort-pick min-w-0 flex-1 @[40rem]:max-w-64">
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               {bundle.sortMode === "manual" ? (

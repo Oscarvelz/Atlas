@@ -101,9 +101,9 @@ class WidgetNotas : AppWidgetProvider() {
 }
 
 class WidgetService : RemoteViewsService() {
-    override fun onGetViewFactory(i: Intent): RemoteViewsFactory = Filas(applicationContext, i.getStringExtra("tipo") ?: "bundles", i.getIntExtra("id", 0))
+    override fun onGetViewFactory(i: Intent): RemoteViewsService.RemoteViewsFactory = Filas(applicationContext, i.getStringExtra("tipo") ?: "bundles", i.getIntExtra("id", 0))
 
-    private class Filas(val c: Context, val tipo: String, val id: Int) : RemoteViewsFactory {
+    private class Filas(val c: Context, val tipo: String, val id: Int) : RemoteViewsService.RemoteViewsFactory {
         private var filas: List<JSONObject> = emptyList()
         private var bundle = -1
         override fun onCreate() {}

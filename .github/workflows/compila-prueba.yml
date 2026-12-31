@@ -39,6 +39,8 @@ jobs:
     needs: compilar
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -50,10 +52,11 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          mkdir -p $ANDROID_AVD_HOME
           SM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | tail -1)
-          $SM/sdkmanager --install 'emulator' 'system-images;android-34;google_apis;x86_64' < /dev/null | tail -3
+          $SM/sdkmanager --install 'emulator' 'system-images;android-34;google_apis;x86_64' < /dev/null > sdk.log; tr '\r' '\n' < sdk.log | grep -iE 'licen|accept' | head || true
           echo no | $SM/avdmanager create avd -n tableta -k 'system-images;android-34;google_apis;x86_64' -d pixel_tablet
-          C=$(find $HOME -name config.ini -path '*tableta*' | head -1)
+          C=$ANDROID_AVD_HOME/tableta.avd/config.ini
           sed -i '/hw.lcd/d;/hw.ramSize/d;/hw.keyboard/d;/disk.dataPartition/d' $C
           printf 'hw.lcd.width=2960\nhw.lcd.height=1848\nhw.lcd.density=320\nhw.ramSize=4096\nhw.keyboard=no\ndisk.dataPartition.size=4G\n' >> $C
       - name: Probar

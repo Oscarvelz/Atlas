@@ -1,0 +1,35 @@
+# Solo compila y prueba. No firma con la llave de Atlas, no publica y no toca main.
+# Corre en esta rama y en ninguna otra. Sin environment, sin secretos y con permiso
+# de solo lectura: no puede crear un release ni una etiqueta. No se integra.
+name: Compilar Atlas sin publicar
+on:
+  push:
+    branches: ['duet/atlas-android-compila']
+permissions:
+  contents: read
+concurrency:
+  group: atlas-compila-prueba
+  cancel-in-progress: true
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Compilar
+        working-directory: android
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+      - name: Resumen
+        run: |
+          find android/app/build/outputs/apk -name '*.apk' -exec sha256sum {} +
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          for f in $(find android/app/build/outputs/apk -name '*.apk'); do echo "== $f"; $BT/aapt2 dump badging $f | head -4; $BT/apksigner verify --print-certs $f || true; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-apk-sin-publicar
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 14

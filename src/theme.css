@@ -270,6 +270,8 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
 
   .app-root[data-panes] .select-bar { position: sticky; bottom: 0.75rem; margin-top: 1rem; border-radius: 20px; padding-bottom: 0.375rem; }
   .tray-area { min-height: 26vh; }
+  /* Unas 85 letras por renglón, con cualquier tamaño de letra. */
+  .page-note .md-body { max-width: 38em; }
   @container (min-width: 40rem) {
     .bundle-tools > .tool { min-width: 7rem; }
     .board { gap: 0.875rem; }
@@ -282,11 +284,11 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
     .note-cols { display: grid; grid-template-columns: minmax(0, 1fr) 20.5rem; gap: 1.5rem; align-items: start; }
     .note-text { min-height: 60vh; }
     /* Las columnas del tablero se reparten el ancho; si no caben, corre a los lados. */
-    .board-col { flex: 1 0 17.5rem; max-width: 26rem; }
+    .board-col { flex: 1 0 15.5rem; max-width: 26rem; }
   }
   @container (min-width: 56rem) {
     .cols { columns: 2; column-gap: 1.75rem; }
-    .cols > * { break-inside: avoid; margin-top: 0; padding-top: 1.25rem; }
+    .cols > * { break-inside: avoid; margin-top: 0 !important; padding-top: 1.25rem; }
     .tray-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(23rem, 30rem); gap: 1.5rem; align-items: start; }
     .tray-text { position: sticky; top: 0; }
     .tray-area { min-height: 62vh; }

@@ -161,6 +161,9 @@ export function BundleView({ state, bundle, openId = null }: { state: State; bun
   const some = (ids: number[] | null) => (ids ? inBundle.filter((n) => ids.includes(n.id)) : []);
   const openNote = (id: number) => go({ name: "note", bundleId: bundle.id, noteId: id });
   const addNote = (withTags?: number[]) => createNote.mutate({ bundleId: bundle.id, tagIds: withTags }, { onSuccess: (r) => openNote(r.id) });
+  // Si las elegidas se fueron a otro bundle, la selección se cierra sola.
+  const emptied = picked != null && picked.length > 0 && !picked.some((id) => state.notes.some((n) => n.id === id && n.bundleId === bundle.id && !n.trashed));
+  useEffect(() => { if (emptied) setPicked(null); }, [emptied]);
   const toggle = (id: number) => setPicked((p) => (p ? (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]) : [id]));
 
   return (

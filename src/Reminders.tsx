@@ -29,7 +29,7 @@ const fresh = (at: number): ReminderDto => ({ at, repeat: "ninguna", days: [], l
 
 function QuickTimes({ onPick }: { onPick: (at: number) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-2 @[26rem]:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 quick @[26rem]:grid-cols-4">
       <button type="button" onClick={() => onPick(Date.now() + 3_600_000)} className="btn btn-sm">En una hora</button>
       <button type="button" onClick={() => onPick(soon(1, 9))} className="btn btn-sm">Mañana, 9:00</button>
       <button type="button" onClick={() => onPick(soon(1))} className="btn btn-sm">Mañana a esta hora</button>

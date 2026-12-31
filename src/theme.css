@@ -133,7 +133,7 @@ html[data-tone="oscuro"], html[data-tone="oled"] { color-scheme: dark; }
   .chip { display: inline-flex; min-height: 2.5rem; flex-shrink: 0; align-items: center; gap: 0.375rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); padding: 0.25rem 0.875rem; font-size: 0.875rem; font-weight: 700; color: var(--text); }
   .chip:hover { background: var(--surface-alt); }
   .chip[aria-pressed="true"] { background: var(--t, var(--accent)); color: var(--t-ink, var(--on-accent)); border-color: transparent; }
-  .tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 6px; padding: 0.0625rem 0.4375rem; font-size: 0.8125rem; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; background: color-mix(in srgb, var(--t, var(--dim)) 15%, transparent); color: color-mix(in srgb, var(--t, var(--dim)) 42%, var(--text)); }
+  .tag { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 6px; padding: 0.0625rem 0.4375rem; font-size: 0.8125rem; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; background: color-mix(in srgb, var(--t, var(--dim)) 15%, transparent); color: var(--t-soft, var(--dim)); }
   .tag-late { background: var(--danger-soft); color: var(--danger); }
   .dot { display: inline-block; width: 0.625rem; height: 0.625rem; flex-shrink: 0; border-radius: 3px; background: var(--t, var(--dim)); }
 

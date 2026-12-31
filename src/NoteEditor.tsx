@@ -373,6 +373,9 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
         ) : null}
       </div>
 
+      <p className="tiny mt-1.5 flex items-center gap-1.5 font-bold" style={tagStyle(bundle.color)}>
+        <span className="dot" aria-hidden /> <span style={{ color: "var(--t-soft)", overflowWrap: "anywhere" }}>{bundle.name}</span>
+      </p>
       {reading ? (
         <article className={`card mt-2 p-4 ${tint ? "tinted" : ""}`} style={tint}>
           <h1 className="title">{title || "Sin título"}</h1>

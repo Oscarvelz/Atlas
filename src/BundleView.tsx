@@ -18,12 +18,12 @@ import { Wheel } from "./Wheel";
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "manual", label: "Orden manual" },
-  { value: "creacion-nuevo", label: "Creadas: nuevas primero" },
-  { value: "creacion-viejo", label: "Creadas: viejas primero" },
-  { value: "edicion-nuevo", label: "Editadas: recientes primero" },
-  { value: "edicion-viejo", label: "Editadas: antiguas primero" },
-  { value: "alfabetico", label: "Alfabético A–Z" },
-  { value: "alfabetico-inverso", label: "Alfabético Z–A" },
+  { value: "creacion-nuevo", label: "Nuevas primero" },
+  { value: "creacion-viejo", label: "Viejas primero" },
+  { value: "edicion-nuevo", label: "Edición reciente" },
+  { value: "edicion-viejo", label: "Edición antigua" },
+  { value: "alfabetico", label: "De la A a la Z" },
+  { value: "alfabetico-inverso", label: "De la Z a la A" },
 ];
 
 /** Notas con el mismo rango se ordenan entre sí; el rango manda siempre. */
@@ -144,16 +144,16 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
             <Settings2 size={20} aria-hidden />
           </button>
         </div>
-        <div className="flex items-end gap-3.5 px-4 pb-4 pt-3">
-          <BundleIconView name={bundle.icon} size={34} />
+        <div className="flex items-start gap-3.5 px-4 pb-4 pt-3">
+          <span className="mt-0.5 shrink-0"><BundleIconView name={bundle.icon} size={32} /></span>
           <div className="min-w-0 flex-1">
             <h1 className="title">{bundle.name}</h1>
             <p className="tiny mt-0.5 font-bold">
               {plural(inBundle.length - archivedCount, "nota")}{archivedCount > 0 ? ` y ${plural(archivedCount, "archivada")}` : ""}
             </p>
+            {bundle.description ? <p className="small mt-1.5">{bundle.description}</p> : null}
           </div>
         </div>
-        {bundle.description ? <p className="small px-4 pb-4">{bundle.description}</p> : null}
       </header>
 
       <div className="mt-3.5 grid grid-cols-3 gap-2 sm:flex sm:items-stretch">
@@ -179,7 +179,7 @@ export function BundleView({ state, bundle }: { state: State; bundle: Bundle }) 
                   { value: "compacta", label: "", name: "Vista Compacta", icon: <Rows3 size={18} aria-hidden /> },
                 ]}
               />
-              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1" style={{ fontSize: "0.9375rem", background: "var(--surface)" }}>
+              <select aria-label="Orden de las notas" value={bundle.sortMode} onChange={(e) => { setOrdering(false); updateBundle.mutate({ id: bundle.id, sortMode: e.target.value }); }} className="field min-w-0 flex-1" style={{ fontSize: "0.9375rem", background: "var(--surface)", paddingLeft: "0.75rem", paddingRight: "0.25rem" }}>
                 {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               {manual ? (

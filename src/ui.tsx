@@ -310,7 +310,7 @@ export function BackButton({ label, onClick }: { label: string; onClick: () => v
   );
 }
 
-export const tagStyle = (color: string) => ({ "--t": color, "--t-ink": inkOn(color) }) as CSSProperties;
+export const tagStyle = (color: string) => ({ "--t": color, "--t-ink": inkOn(color), "--t-soft": `color-mix(in srgb, ${color} 45%, var(--text))` }) as CSSProperties;
 
 // ---------- Cubierta ----------
 

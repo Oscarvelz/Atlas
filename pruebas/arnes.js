@@ -274,6 +274,11 @@ t2("Con una carcasa vieja tampoco", async () => { await open(seed(), "#/ajustes"
 
 // ---------- Respaldo de ida y vuelta ----------
 const flat = (o, p = "", out = {}) => { if (o && typeof o === "object") { const k = Object.keys(o); if (!k.length) out[p] = Array.isArray(o) ? "[]" : "{}"; k.forEach((x) => flat(o[x], p ? p + "." + x : x, out)); } else out[p] = JSON.stringify(o); return out; };
+const full = (s) => {
+  s.bundles = s.bundles.map((b) => ({ previewLines: 3, previewFiles: 1, showCreated: false, tagTint: "no", hideTintTag: false, defaultTagIds: [], globalTagIds: null, itemOne: "", itemMany: "", board: false, boardColumns: null, boardAll: false, backlogName: "", boardMove: "ambas", ...b }));
+  s.notes = s.notes.map((n) => ({ reminderDays: [], reminderLevel: "normal", moreReminders: [], ...n }));
+  return s;
+};
 const everything = () => {
   const s = seed({ settings: { theme: "oled", nightOled: "si", font: "mono", textSize: "19", lineHeight: "1.85", swipeLeft: "papelera", swipeRight: "completar", photoQuality: "original", homeLayout: "lista", homeSort: "reciente", homePinned: "no", homeRecent: "si", autoBackup: "semanal", linkPreviews: "si", appLock: "si", lastSaved: "4" } });
   Object.assign(s.groups[0], { icon: "Home", collapsed: true });
@@ -283,8 +288,7 @@ const everything = () => {
   Object.assign(s.notes[4], { reminderRepeat: "semanal", reminderDays: [1, 4], reminderLevel: "alarma", reminderPersistent: true, moreReminders: [{ at: NOW + 9 * DAY, repeat: "mensual", days: [1, 15], level: "silencioso" }] });
   s.notes[8].trashedAt = iso(-1);
   s.notes[6].attachments.push({ id: 4, url: "https://example.com/con-vista", kind: "enlace", name: "Una página", site: "example.com", text: "Resumen", image: "atlas-file:px" });
-  s.bundles = s.bundles.map((b) => ({ previewLines: 3, previewFiles: 1, showCreated: false, tagTint: "no", hideTintTag: false, defaultTagIds: [], globalTagIds: null, itemOne: "", itemMany: "", board: false, boardColumns: null, boardAll: false, backlogName: "", boardMove: "ambas", ...b }));
-  s.notes = s.notes.map((n) => ({ reminderDays: [], reminderLevel: "normal", moreReminders: [], ...n }));
+  full(s);
   s.seq.attachment = 4; s.seq.note = 40; // Un número usado y borrado no debe volver.
   return s;
 };
@@ -316,7 +320,7 @@ async function ida() {
 async function fotos() { const FN = Number(q.get("fotos") || 120);
   // 5. Muchas fotos.
   const many = seed(); many.notes = []; await open(many, "#/ajustes"); const rows = []; for (let i = 0; i < FN; i++) { const b = await paint(1600, 1200, i); rows.push({ key: "m" + i, blob: new Blob([await b.arrayBuffer()], { type: "image/jpeg" }), thumb: null, name: b.name, at: Date.now() }); many.notes.push({ ...seed().notes[2], id: i + 1, title: "Foto " + i, attachments: [{ id: i + 1, url: "atlas-file:m" + i, kind: "imagen", name: b.name, size: b.size }] }); }
-  await open(many, "#/ajustes"); for (const x of rows) await tx("archivos", "readwrite", (s) => s.put(x)); const h0 = await Promise.all(rows.map((x) => hash(x.blob))); const t0 = performance.now(); const mf = await grab(); const t1 = performance.now(); await wipe(); const mr = await bring(mf); const t2_ = performance.now(); const back = await tx("archivos", "readonly", (s) => s.getAll()); let eq = 0; for (let i = 0; i < FN; i++) { const g = back.find((x) => x.key === "m" + i); if (g && (await hash(g.blob)) === h0[i]) eq++; }
+  full(many); many.seq.note = many.seq.attachment = FN; await open(many, "#/ajustes"); for (const x of rows) await tx("archivos", "readwrite", (s) => s.put(x)); const h0 = await Promise.all(rows.map((x) => hash(x.blob))); const t0 = performance.now(); const mf = await grab(); const t1 = performance.now(); await wipe(); const mr = await bring(mf); const t2_ = performance.now(); const back = await tx("archivos", "readonly", (s) => s.getAll()); let eq = 0; for (let i = 0; i < FN; i++) { const g = back.find((x) => x.key === "m" + i); if (g && (await hash(g.blob)) === h0[i]) eq++; }
   const mc = compare({ ...many }, store()); log(`RESPALDO con ${FN} fotos (${(mf.size / 1e6).toFixed(1)} MB): ${mr}. Fotos ${eq}/${FN} iguales, campos ${mc.total - mc.bad.length}/${mc.total}; guardar ${((t1 - t0) / 1000).toFixed(1)} s, restaurar ${((t2_ - t1) / 1000).toFixed(1)} s`); mc.bad.slice(0, 5).forEach((k) => log("  ≠ " + k));
 }
 async function pruebas(T, titulo) { let ok = 0; const only = q.get("solo"); const L = T.filter(([n]) => !only || new RegExp(only, "i").test(n)); for (const [n, f] of L) { let r; try { r = await f(); } catch (x) { r = [false, "ERROR " + x.message]; } if (r[0]) ok++; log(`${r[0] ? "✓" : "✗"} ${n} — ${r[1]}`); } log(`${titulo} ${ok}/${L.length} cumplen`); }

@@ -143,7 +143,7 @@ async function press(e) {
   else if (t === "checkbox" || t === "radio") { if (t === "radio" && e.checked) return "ya"; click(e); }
   else if (t === "datetime-local") setVal(e, "2030-05-05T10:00");
   else if (e.tagName === "INPUT" || e.tagName === "TEXTAREA") setVal(e, e.value + "zz");
-  else { if (e.getAttribute("aria-pressed") === "true" && /^(Vista|Cualquiera)/.test(name(e)) || e.getAttribute("aria-current") === "page") { click(e); return "ya"; } click(e); }
+  else { if (e.getAttribute("aria-pressed") === "true" && /^(Vista|Cualquiera)/.test(name(e)) || e.getAttribute("aria-current")) { click(e); return "ya"; } click(e); }
   return "";
 }
 async function barrido() {

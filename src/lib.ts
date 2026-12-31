@@ -41,7 +41,7 @@ export function download(filename: string, content: BlobPart, mime: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Descarga una exportación: .json, o .zip si lleva archivos dentro. */

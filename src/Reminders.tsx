@@ -61,7 +61,7 @@ function ReminderForm({ value, onChange, onRemove }: { value: ReminderDto; onCha
       {value.repeat === "semanal" ? (
         <div role="group" aria-label="Días de la semana">
           <span className="label">Qué días (sin elegir, el de la fecha)</span>
-          <div className="grid grid-cols-7 gap-1">
+          <div className="-mx-1 grid grid-cols-7 gap-0.5">
             {[1, 2, 3, 4, 5, 6, 0].map((d) => <button key={d} type="button" aria-pressed={value.days.includes(d)} aria-label={WEEK_DAYS[d]} onClick={() => toggle(d)} className="day">{WEEK_DAYS[d]!.slice(0, 2)}</button>)}
           </div>
         </div>
@@ -69,7 +69,7 @@ function ReminderForm({ value, onChange, onRemove }: { value: ReminderDto; onCha
       {value.repeat === "mensual" ? (
         <div role="group" aria-label="Días del mes">
           <span className="label">Qué días (sin elegir, el de la fecha)</span>
-          <div className="grid grid-cols-7 gap-1">
+          <div className="-mx-1 grid grid-cols-7 gap-0.5">
             {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <button key={d} type="button" aria-pressed={value.days.includes(d)} aria-label={`Día ${d}`} onClick={() => toggle(d)} className="day">{d}</button>)}
           </div>
         </div>

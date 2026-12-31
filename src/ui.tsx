@@ -15,6 +15,7 @@ import {
 import { api, storage, type UndoPoint } from "./api";
 import { inkOn } from "./lib";
 import { useOverlay } from "./nav";
+import { Over } from "./Over";
 
 export const BUNDLE_ICON_MAP: Record<string, LucideIcon> = {
   NotebookPen, ChefHat, Clapperboard, BookOpen, Briefcase, Home, Heart, Dumbbell, Music, ShoppingCart, Plane,
@@ -167,7 +168,7 @@ export function Sheet({ title, onClose, children, wide, icon }: {
 }) {
   const { ref, onKeyDown } = useDialog(onClose);
   return (
-    <div className="veil" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+    <Over><div className="veil" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div ref={ref} tabIndex={-1} onKeyDown={onKeyDown} className={`sheet ${wide ? "sheet-wide" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 px-4 pb-3 pt-3.5">
           {icon ? <span style={{ color: "var(--accent-text)" }}>{icon}</span> : null}
@@ -178,7 +179,7 @@ export function Sheet({ title, onClose, children, wide, icon }: {
         </div>
         <div className="sheet-body">{children}</div>
       </div>
-    </div>
+    </div></Over>
   );
 }
 
@@ -187,7 +188,7 @@ export function Confirm({ title, message, confirmLabel, onConfirm, onCancel }: {
 }) {
   const { ref, onKeyDown } = useDialog(onCancel);
   return (
-    <div className="veil" style={{ zIndex: 50, alignItems: "center", padding: "1.25rem" }} role="alertdialog" aria-modal="true" aria-label={title} onClick={onCancel}>
+    <Over><div className="veil" style={{ zIndex: 50, alignItems: "center", padding: "1.25rem" }} role="alertdialog" aria-modal="true" aria-label={title} onClick={onCancel}>
       <div ref={ref} tabIndex={-1} onKeyDown={onKeyDown} className="sheet p-5" style={{ maxWidth: "24rem", borderRadius: 20 }} onClick={(e) => e.stopPropagation()}>
         <h2 className="section" style={{ overflowWrap: "anywhere" }}>{title}</h2>
         <p className="small dim mt-2">{message}</p>
@@ -196,7 +197,7 @@ export function Confirm({ title, message, confirmLabel, onConfirm, onCancel }: {
           <button type="button" onClick={onConfirm} className="btn btn-danger-full">{confirmLabel}</button>
         </div>
       </div>
-    </div>
+    </div></Over>
   );
 }
 
@@ -268,7 +269,7 @@ export function IconGrid({ value, onChange, color }: { value: string; onChange: 
   return (
     <div>
       <span className="label">Icono</span>
-      <div className="grid grid-cols-6 gap-2 sm:grid-cols-8" role="radiogroup" aria-label="Icono">
+      <div className="grid grid-cols-6 gap-2 @[28rem]:grid-cols-8" role="radiogroup" aria-label="Icono">
         {(all ? names : names.slice(0, 24)).map((name) => {
           const on = value === name;
           return (

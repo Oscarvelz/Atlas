@@ -13,7 +13,7 @@
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
     </queries>
     <application
-        android:label="Atlas"
+        android:label="${nombre}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Atlas"
@@ -24,7 +24,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|touchscreen|density|fontScale|layoutDirection|locale|colorMode|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -63,6 +63,6 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_notas" />
         </receiver>
         <service android:name=".WidgetService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
-        <provider android:name=".Archivos" android:authorities="com.oscarvelz.atlas.archivos" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".Archivos" android:authorities="${applicationId}.archivos" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

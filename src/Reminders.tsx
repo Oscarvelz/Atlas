@@ -29,7 +29,7 @@ const fresh = (at: number): ReminderDto => ({ at, repeat: "ninguna", days: [], l
 
 function QuickTimes({ onPick }: { onPick: (at: number) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 @[26rem]:grid-cols-4">
       <button type="button" onClick={() => onPick(Date.now() + 3_600_000)} className="btn btn-sm">En una hora</button>
       <button type="button" onClick={() => onPick(soon(1, 9))} className="btn btn-sm">Mañana, 9:00</button>
       <button type="button" onClick={() => onPick(soon(1))} className="btn btn-sm">Mañana a esta hora</button>
@@ -42,7 +42,7 @@ function ReminderForm({ value, onChange, onRemove }: { value: ReminderDto; onCha
   const toggle = (d: number) => onChange({ ...value, days: value.days.includes(d) ? value.days.filter((x) => x !== d) : [...value.days, d] });
   return (
     <div className="space-y-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @[26rem]:grid-cols-2">
         <Field label="Fecha y hora">
           {(id) => <input id={id} type="datetime-local" value={inputValue(value.at)} onChange={(e) => (e.target.value ? onChange({ ...value, at: new Date(e.target.value).getTime() }) : onRemove())} className="field" />}
         </Field>

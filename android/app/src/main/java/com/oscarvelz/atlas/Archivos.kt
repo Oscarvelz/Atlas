@@ -22,13 +22,12 @@ import java.io.FileNotFoundException
  */
 class Archivos : ContentProvider() {
     companion object {
-        const val AUTORIDAD = "com.oscarvelz.atlas.archivos"
         fun limpio(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim('.', ' ').takeLast(120).ifBlank { "atlas" }
         fun nuevo(c: Context, zona: String, name: String): File {
             val dir = File(File(c.cacheDir, zona), java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             return File(dir, limpio(name))
         }
-        fun uri(c: Context, f: File): Uri = Uri.Builder().scheme("content").authority(AUTORIDAD).apply { f.relativeTo(c.cacheDir).path.split('/').forEach { appendPath(it) } }.build()
+        fun uri(c: Context, f: File): Uri = Uri.Builder().scheme("content").authority(c.packageName + ".archivos").apply { f.relativeTo(c.cacheDir).path.split('/').forEach { appendPath(it) } }.build()
 
         /** Borra lo temporal de hace más de un día. */
         fun barrer(c: Context) {

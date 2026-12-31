@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 
+import { scrollerOf } from "./Panes";
+
 export interface SortItem { id: number; name: string; lead?: ReactNode; note?: string; style?: CSSProperties }
 
 /** Lista que se ordena arrastrando el asa o con las flechas. */
@@ -54,7 +56,7 @@ export function SortList({ items, what, onChange }: { items: SortItem[]; what: s
             onPointerMove={(e) => {
               if (drag !== it.id) return;
               over(e.clientY, it.id);
-              const pane = e.currentTarget.closest(".sheet-body") ?? document.scrollingElement;
+              const pane = scrollerOf(e.currentTarget);
               if (e.clientY < 90) pane?.scrollBy(0, -10);
               else if (e.clientY > window.innerHeight - 110) pane?.scrollBy(0, 10);
             }}

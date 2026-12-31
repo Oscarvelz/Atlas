@@ -18,6 +18,8 @@ android {
         targetSdk = 34
         versionCode = code
         versionName = "1.0.$code"
+        manifestPlaceholders["nombre"] = "Atlas"
+        buildConfigField("boolean", "DE_PRUEBA", "false")
     }
     if (!ksFile.isNullOrBlank() && !ksPass.isNullOrBlank()) {
         signingConfigs {
@@ -31,6 +33,14 @@ android {
         }
     }
     buildTypes {
+        // Atlas de prueba: otra app, con otro nombre y otros datos, que lleva la web
+        // de esta misma rama dentro. Se instala al lado de la de siempre sin tocarla.
+        debug {
+            applicationIdSuffix = ".prueba"
+            versionNameSuffix = "-prueba"
+            manifestPlaceholders["nombre"] = "Atlas de prueba"
+            buildConfigField("boolean", "DE_PRUEBA", "true")
+        }
         release {
             isMinifyEnabled = false
             if (!ksFile.isNullOrBlank() && !ksPass.isNullOrBlank()) signingConfig = signingConfigs.getByName("rel")
@@ -41,3 +51,10 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
+
+val webDePrueba = tasks.register<Copy>("webDePrueba") {
+    from(rootProject.file("../docs"))
+    into(layout.buildDirectory.dir("web-de-prueba/web"))
+}
+android.sourceSets.getByName("debug").assets.srcDir(layout.buildDirectory.dir("web-de-prueba"))
+tasks.configureEach { if (name == "mergeDebugAssets") dependsOn(webDePrueba) }

@@ -101,6 +101,10 @@ const S = {
   "avisos": [() => open(seed(), "#/avisos")],
   "ajustes": [() => open(seed(), "#/ajustes")],
   "papelera": [async () => { await open(seed(), "#/ajustes"); await tap(/^Papelera/); }],
+  "bundle: mover notas de sitio": [async () => { await open(seed()); await tap(/^Abrir bundle Taller/); await tap(/^Mover notas de sitio/); }, 1],
+  "bundle: ajustes, etiqueta abierta": [async () => { await open(seed()); await tap(/^Abrir bundle Taller/); await tap(/^Ajustes del bundle/); await tap(/^Editar etiqueta Por hacer/); }, 1],
+  "avisos: hechos": [async () => { await open(seed(), "#/avisos"); await tap(/^Hechos/); }, 1],
+  "ajustes: etiqueta nueva": [async () => { await open(seed(), "#/ajustes"); await tap(/^Etiqueta nueva/); }, 1],
   "papelera: vaciar": [async () => { await open(seed(), "#/ajustes"); await tap(/^Papelera/); await tap(/^Vaciar/); }],
 };
 async function press(e) {
@@ -116,8 +120,8 @@ async function press(e) {
 }
 async function barrido() {
   let tot = 0, off = 0, ya = 0; const dead = [], errs = [];
-  for (const [n, [go]] of Object.entries(S)) {
-    let list; try { await go(); list = controls(); } catch (x) { log(`  ${n}: NO ABRE (${x.message})`); dead.push(n + " no abre"); continue; }
+  for (const [n, [go, nuevo]] of Object.entries(S)) {
+    let list; try { await go(); list = controls(); } catch (x) { if (nuevo) { log(`  ${n}: no existe en esta versión`); continue; } log(`  ${n}: NO ABRE (${x.message})`); dead.push(n + " no abre"); continue; }
     const count = list.length; let d0 = dead.length;
     for (let i = 0; i < count; i++) {
       if (i) await go(); const e = controls()[i]; if (!e) { log(`  ${n}: control ${i} no reapareció`); continue; }

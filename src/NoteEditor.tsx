@@ -336,55 +336,55 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
   const tint = bundle.coloredNotes && note.color ? ({ "--tint": note.color } as CSSProperties) : undefined;
 
   return (
-    <main className="page">
-      <div className="sticky top-0 z-20 -mx-4 px-4 pb-1 pt-1.5" style={{ background: "var(--bg)" }}>
-        <div className="flex items-center">
+    <main className="min-h-11 page">
+      <div className="min-h-11 sticky top-0 z-20 -mx-4 px-4 pb-1 pt-1.5" style={{ background: "var(--bg)" }}>
+        <div className="min-h-11 flex items-center">
           <BackButton label="Volver al bundle" onClick={onBack} />
-          <span className="tiny flex min-w-0 flex-1 items-center gap-1 font-bold" aria-live="polite" style={{ color: status.saved ? "var(--sage)" : "var(--danger)" }}>
-            {!status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
+          <span className="min-h-11 tiny flex min-w-0 flex-1 items-center gap-1 font-bold" aria-live="polite" style={{ color: status.saved ? "var(--sage)" : "var(--danger)" }}>
+            {!status.saved ? <><TriangleAlert size={15} aria-hidden /> Sin guardar</> : dirty ? <span className="min-h-11 dim">Escribiendo</span> : <><Check size={15} aria-hidden /> Guardada</>}
           </span>
-          <button type="button" aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"} aria-pressed={note.pinned} title={note.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })} className="icon-btn"><Pin size={20} aria-hidden /></button>
-          <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="icon-btn"><Search size={20} aria-hidden /></button>
-          <button type="button" aria-label="Abrir la rueda de formatos" title="Convertir a otro formato" onClick={() => setWheelOpen(true)} className="icon-btn"><Disc3 size={20} aria-hidden /></button>
-          <button type="button" aria-label="Más acciones de la nota" title="Más acciones" onClick={() => setMenuOpen(true)} className="icon-btn -mr-2.5"><MoreVertical size={20} aria-hidden /></button>
+          <button type="button" aria-label={note.pinned ? "Desfijar nota" : "Fijar nota arriba"} aria-pressed={note.pinned} title={note.pinned ? "Desfijar" : "Fijar arriba"} onClick={() => updateNote.mutate({ id: note.id, pinned: !note.pinned })} className="min-h-11 icon-btn"><Pin size={20} aria-hidden /></button>
+          <button type="button" aria-label="Buscar en el texto" aria-pressed={findOpen} title="Buscar en el texto" onClick={() => { setFindOpen(!findOpen); setFindIndex(-1); }} className="min-h-11 icon-btn"><Search size={20} aria-hidden /></button>
+          <button type="button" aria-label="Abrir la rueda de formatos" title="Convertir a otro formato" onClick={() => setWheelOpen(true)} className="min-h-11 icon-btn"><Disc3 size={20} aria-hidden /></button>
+          <button type="button" aria-label="Más acciones de la nota" title="Más acciones" onClick={() => setMenuOpen(true)} className="min-h-11 icon-btn -mr-2.5"><MoreVertical size={20} aria-hidden /></button>
         </div>
-        <div className="flex items-center gap-0.5">
+        <div className="min-h-11 flex items-center gap-0.5">
           {reading ? null : (
             <>
-              <button type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" disabled={depth.past === 0} onClick={() => travel("past", "future")} className="icon-btn -ml-2.5"><Undo2 size={19} aria-hidden /></button>
-              <button type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Mayús+Z)" disabled={depth.future === 0} onClick={() => travel("future", "past")} className="icon-btn"><Redo2 size={19} aria-hidden /></button>
+              <button type="button" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" disabled={depth.past === 0} onClick={() => travel("past", "future")} className="min-h-11 icon-btn -ml-2.5"><Undo2 size={19} aria-hidden /></button>
+              <button type="button" aria-label="Rehacer" title="Rehacer (Ctrl+Mayús+Z)" disabled={depth.future === 0} onClick={() => travel("future", "past")} className="min-h-11 icon-btn"><Redo2 size={19} aria-hidden /></button>
             </>
           )}
           <button type="button" aria-label={`Reducir el texto, ahora ${textSize} píxeles`} disabled={textSize <= 13} onClick={() => changeSize(-1)} className={`icon-btn text-sm font-extrabold ${reading ? "-ml-2.5" : ""}`}>A−</button>
-          <span className="tiny dim w-6 text-center font-bold tabular-nums" aria-hidden>{textSize}</span>
-          <button type="button" aria-label={`Ampliar el texto, ahora ${textSize} píxeles`} disabled={textSize >= 70} onClick={() => changeSize(1)} className="icon-btn text-lg font-extrabold">A+</button>
-          <span className="flex-1" />
-          <button type="button" aria-label={reading ? "Pasar a editar" : "Modo lectura"} onClick={() => { if (!reading) flush(); setReading(!reading); setFindIndex(-1); }} className="btn btn-sm">
+          <span className="min-h-11 tiny dim w-6 text-center font-bold tabular-nums" aria-hidden>{textSize}</span>
+          <button type="button" aria-label={`Ampliar el texto, ahora ${textSize} píxeles`} disabled={textSize >= 70} onClick={() => changeSize(1)} className="min-h-11 icon-btn text-lg font-extrabold">A+</button>
+          <span className="min-h-11 flex-1" />
+          <button type="button" aria-label={reading ? "Pasar a editar" : "Modo lectura"} onClick={() => { if (!reading) flush(); setReading(!reading); setFindIndex(-1); }} className="min-h-11 btn btn-sm">
             {reading ? <Pencil size={16} aria-hidden /> : <BookOpen size={16} aria-hidden />} {reading ? "Editar" : "Leer"}
           </button>
         </div>
         {findOpen ? (
-          <form className="flex items-center gap-1 pb-1 pt-1" onSubmit={(e) => { e.preventDefault(); jump(1); }}>
-            <input autoFocus aria-label="Texto a buscar en la nota" type="search" enterKeyHint="search" value={findText} onChange={(e) => { setFindText(e.target.value); setFindIndex(-1); }} placeholder="Buscar en esta nota" className="field min-w-0 flex-1" />
-            <span className="tiny dim min-w-14 px-1 text-center font-bold" aria-live="polite">{needle ? (total ? `${findIndex < 0 ? "" : `${findIndex + 1} de `}${total}` : "Nada") : ""}</span>
-            <button type="button" aria-label="Resultado anterior" disabled={total === 0} onClick={() => jump(-1)} className="icon-btn"><ChevronUp size={20} aria-hidden /></button>
-            <button type="submit" aria-label="Resultado siguiente" disabled={total === 0} className="icon-btn"><ChevronDown size={20} aria-hidden /></button>
+          <form className="min-h-11 flex items-center gap-1 pb-1 pt-1" onSubmit={(e) => { e.preventDefault(); jump(1); }}>
+            <input autoFocus aria-label="Texto a buscar en la nota" type="search" enterKeyHint="search" value={findText} onChange={(e) => { setFindText(e.target.value); setFindIndex(-1); }} placeholder="Buscar en esta nota" className="min-h-11 field min-w-0 flex-1" />
+            <span className="min-h-11 tiny dim min-w-14 px-1 text-center font-bold" aria-live="polite">{needle ? (total ? `${findIndex < 0 ? "" : `${findIndex + 1} de `}${total}` : "Nada") : ""}</span>
+            <button type="button" aria-label="Resultado anterior" disabled={total === 0} onClick={() => jump(-1)} className="min-h-11 icon-btn"><ChevronUp size={20} aria-hidden /></button>
+            <button type="submit" aria-label="Resultado siguiente" disabled={total === 0} className="min-h-11 icon-btn"><ChevronDown size={20} aria-hidden /></button>
           </form>
         ) : null}
       </div>
 
-      <p className="tiny mt-1.5 flex items-center gap-1.5 font-bold" style={tagStyle(bundle.color)}>
-        <span className="dot" aria-hidden /> <span style={{ color: "var(--t-soft)", overflowWrap: "anywhere" }}>{bundle.name}</span>
+      <p className="min-h-11 tiny mt-1.5 flex items-center gap-1.5 font-bold" style={tagStyle(bundle.color)}>
+        <span className="min-h-11 dot" aria-hidden /> <span style={{ color: "var(--t-soft)", overflowWrap: "anywhere" }}>{bundle.name}</span>
       </p>
       {reading ? (
         <article className={`card mt-2 p-4 ${tint ? "tinted" : ""}`} style={tint}>
-          <h1 className="title">{title || "Sin título"}</h1>
-<div ref={readRef} className="md-body mt-3" />
-          {body.trim() ? null : <p className="dim">Esta nota no tiene texto.</p>}
+          <h1 className="min-h-11 title">{title || "Sin título"}</h1>
+<div ref={readRef} className="min-h-11 md-body mt-3" />
+          {body.trim() ? null : <p className="min-h-11 dim">Esta nota no tiene texto.</p>}
         </article>
       ) : (
         <div className={tint ? "tinted mt-2 rounded-2xl px-3 py-2.5" : "mt-2"} style={tint}>
-          <label className="sr-only" htmlFor="note-title">Título de la nota</label>
+          <label className="min-h-11 sr-only" htmlFor="note-title">Título de la nota</label>
           <input
             id="note-title"
             value={title}
@@ -398,15 +398,15 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
             enterKeyHint="next"
             placeholder="Título"
             autoFocus={bornEmpty.current && !note.title}
-            className="bare title"
+            className="min-h-11 bare title"
           />
-          <div className="scroll-x -mx-4 mt-1.5 flex gap-1 px-4" role="toolbar" aria-label="Barra de formato">
+          <div className="min-h-11 scroll-x -mx-4 mt-1.5 flex gap-1 px-4" role="toolbar" aria-label="Barra de formato">
             {TOOLS.map((t) => (
               // Sin quitarle el foco al texto: el teclado del teléfono no se cierra.
-              <button key={t.label} type="button" aria-label={t.label} title={t.label} onPointerDown={(e) => e.preventDefault()} onClick={() => applyTool(t)} className="icon-btn" style={{ background: tint ? "transparent" : "var(--surface-alt)", color: "var(--text)" }}>{t.icon}</button>
+              <button key={t.label} type="button" aria-label={t.label} title={t.label} onPointerDown={(e) => e.preventDefault()} onClick={() => applyTool(t)} className="min-h-11 icon-btn" style={{ background: tint ? "transparent" : "var(--surface-alt)", color: "var(--text)" }}>{t.icon}</button>
             ))}
           </div>
-          <label className="sr-only" htmlFor="note-body">Cuerpo de la nota</label>
+          <label className="min-h-11 sr-only" htmlFor="note-body">Cuerpo de la nota</label>
           <textarea
             id="note-body"
             ref={taRef}
@@ -425,15 +425,15 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
               }
             }}
             placeholder="Escribe aquí"
-            className="bare md-body mt-2.5 block min-h-[34vh] resize-none overflow-hidden"
+            className="min-h-11 bare md-body mt-2.5 block min-h-[34vh] resize-none overflow-hidden"
           />
         </div>
       )}
 
       {actionButtons.length > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Acciones de sus etiquetas">
+        <div className="min-h-11 mt-4 flex flex-wrap gap-2" role="group" aria-label="Acciones de sus etiquetas">
           {actionButtons.map((b) => (
-            <button key={`${b.tag.id}-${b.label}`} type="button" onClick={b.run} className="btn btn-sm" style={tagStyle(b.tag.color)}><span className="dot" aria-hidden /> {b.label}</button>
+            <button key={`${b.tag.id}-${b.label}`} type="button" onClick={b.run} className="min-h-11 btn btn-sm" style={tagStyle(b.tag.color)}><span className="dot" aria-hidden /> {b.label}</button>
           ))}
         </div>
       ) : null}
@@ -441,7 +441,7 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
       <TagSection bundle={bundle} tags={tags} note={note} onCompleted={setCompleted} task={noteTags.some((t) => t.isTask) || note.completed} />
       <ReminderSection note={note} />
       <AttachmentSection note={note} />
-      <p className="tiny dim mt-4 text-center">Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}</p>
+      <p className="min-h-11 tiny dim mt-4 text-center">Creada el {formatDateTime(note.createdAt)} · Editada el {formatDateTime(note.updatedAt)}</p>
 
       {menuOpen ? (
         <Sheet title={title || "Sin título"} onClose={() => setMenuOpen(false)}>
@@ -451,12 +451,12 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
           <MenuRow icon={note.archived ? <ArchiveRestore size={19} aria-hidden /> : <Archive size={19} aria-hidden />} label={note.archived ? "Desarchivar" : "Archivar"} onClick={() => { const was = note.archived; leaveThen(() => updateNote.mutate({ id: note.id, archived: !was }, { onSuccess: () => say(was ? "Nota de vuelta en el bundle." : "Nota archivada.", { undo: true }) })); }} />
           <MenuRow icon={<Trash2 size={19} aria-hidden />} label="A la papelera" danger onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, trashed: true }, { onSuccess: () => say("Nota en la papelera.", { undo: true }) }))} />
           {bundle.coloredNotes ? (
-            <div className="mt-3">
-              <span className="label">Color de la nota</span>
-              <div className="grid grid-cols-8 gap-2" role="radiogroup" aria-label="Color de la nota">
-                <button type="button" role="radio" aria-checked={!note.color} aria-label="Sin color" onClick={() => updateNote.mutate({ id: note.id, color: null })} className="flex h-10 items-center justify-center rounded-xl border" style={{ borderColor: note.color ? "var(--border)" : "var(--text)" }}><X size={17} aria-hidden /></button>
+            <div className="min-h-11 mt-3">
+              <span className="min-h-11 label">Color de la nota</span>
+              <div className="min-h-11 grid grid-cols-8 gap-1" role="radiogroup" aria-label="Color de la nota">
+                <button type="button" role="radio" aria-checked={!note.color} aria-label="Sin color" onClick={() => updateNote.mutate({ id: note.id, color: null })} className="min-h-11 flex h-10 items-center justify-center rounded-xl border" style={{ borderColor: note.color ? "var(--border)" : "var(--text)" }}><X size={17} aria-hidden /></button>
                 {NOTE_COLORS.map((c, i) => (
-                  <button key={c} type="button" role="radio" aria-checked={note.color === c} aria-label={`Color ${["miel", "durazno", "pasto", "menta", "cielo", "lila", "rosa"][i] ?? c}`} onClick={() => updateNote.mutate({ id: note.id, color: c })} className="h-10 rounded-xl border-2" style={{ background: c, borderColor: note.color === c ? "var(--text)" : "transparent" }} />
+                  <button key={c} type="button" role="radio" aria-checked={note.color === c} aria-label={`Color ${["miel", "durazno", "pasto", "menta", "cielo", "lila", "rosa"][i] ?? c}`} onClick={() => updateNote.mutate({ id: note.id, color: c })} className="min-h-11 h-10 rounded-xl border-2" style={{ background: c, borderColor: note.color === c ? "var(--text)" : "transparent" }} />
                 ))}
               </div>
             </div>
@@ -466,17 +466,17 @@ export function NoteEditor({ state, note, bundle, onBack }: { state: State; note
 
       {moveOpen ? (
         <Sheet title="Mover o copiar a otro bundle" icon={<FolderInput size={21} aria-hidden />} onClose={() => setMoveOpen(false)}>
-          <p className="small dim mb-3">Al cambiar de bundle solo viajan las etiquetas globales.</p>
-          <div className="card list">
+          <p className="min-h-11 small dim mb-3">Al cambiar de bundle solo viajan las etiquetas globales.</p>
+          <div className="min-h-11 card list">
             {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).map((b) => (
-              <div key={b.id} className="flex items-center gap-2 py-1.5 pl-3 pr-1.5" style={tagStyle(b.color)}>
-                <span className="dot" aria-hidden />
-                <span className="min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
-                <button type="button" aria-label={`Mover a ${b.name}`} onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: b.id }, { onSuccess: () => say(`Nota movida a «${b.name}».`, { undo: true }) }))} className="btn btn-sm">Mover</button>
-                <button type="button" aria-label={`Copiar a ${b.name}`} onClick={() => { flush(); duplicateNote.mutate({ id: note.id, targetBundleId: b.id }, { onSuccess: () => say(`Copia guardada en «${b.name}».`, { undo: true }) }); setMoveOpen(false); }} className="btn btn-sm">Copiar</button>
+              <div key={b.id} className="min-h-11 flex items-center gap-2 py-1.5 pl-3 pr-1.5" style={tagStyle(b.color)}>
+                <span className="min-h-11 dot" aria-hidden />
+                <span className="min-h-11 min-w-0 flex-1 font-bold" style={{ overflowWrap: "anywhere" }}>{b.name}</span>
+                <button type="button" aria-label={`Mover a ${b.name}`} onClick={() => leaveThen(() => updateNote.mutate({ id: note.id, bundleId: b.id }, { onSuccess: () => say(`Nota movida a «${b.name}».`, { undo: true }) }))} className="min-h-11 btn btn-sm">Mover</button>
+                <button type="button" aria-label={`Copiar a ${b.name}`} onClick={() => { flush(); duplicateNote.mutate({ id: note.id, targetBundleId: b.id }, { onSuccess: () => say(`Copia guardada en «${b.name}».`, { undo: true }) }); setMoveOpen(false); }} className="min-h-11 btn btn-sm">Copiar</button>
               </div>
             ))}
-            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).length === 0 ? <p className="small dim p-3.5">No hay otro bundle. Crea uno en la portada.</p> : null}
+            {state.bundles.filter((b) => !b.archived && b.id !== bundle.id).length === 0 ? <p className="min-h-11 small dim p-3.5">No hay otro bundle. Crea uno en la portada.</p> : null}
           </div>
         </Sheet>
       ) : null}
@@ -500,9 +500,9 @@ function TemplateSheet({ initial, onClose, onSave }: { initial: string; onClose:
   const [name, setName] = useState(initial);
   return (
     <Sheet title="Guardar como plantilla" icon={<LayoutTemplate size={21} aria-hidden />} onClose={onClose}>
-      <p className="small dim mb-4">Con ella creas, desde Ajustes, un bundle nuevo que ya trae esta nota.</p>
-      <Field label="Nombre de la plantilla">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} className="field" />}</Field>
-      <button type="button" disabled={!name.trim()} onClick={() => onSave(name.trim())} className="btn btn-main mt-4 w-full">Guardar plantilla</button>
+      <p className="min-h-11 small dim mb-4">Con ella creas, desde Ajustes, un bundle nuevo que ya trae esta nota.</p>
+      <Field label="Nombre de la plantilla">{(id) => <input id={id} value={name} onChange={(e) => setName(e.target.value)} className="min-h-11 field" />}</Field>
+      <button type="button" disabled={!name.trim()} onClick={() => onSave(name.trim())} className="min-h-11 btn btn-main mt-4 w-full">Guardar plantilla</button>
     </Sheet>
   );
 }
@@ -513,15 +513,15 @@ function TagSection({ bundle, tags, note, task, onCompleted }: { bundle: Bundle;
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   return (
-    <section className="card mt-4 p-3.5">
-      <h2 className="section flex items-center gap-2"><TagIcon size={18} aria-hidden className="dim" /> Etiquetas</h2>
+    <section className="min-h-11 card mt-4 p-3.5">
+      <h2 className="min-h-11 section flex items-center gap-2"><TagIcon size={18} aria-hidden className="dim" /> Etiquetas</h2>
       {tags.length > 0 ? (
-        <div className="mt-2.5 flex flex-wrap gap-2">
+        <div className="min-h-11 mt-2.5 flex flex-wrap gap-2">
           {tags.map((t) => {
             const on = note.tagIds.includes(t.id);
             return (
-              <button key={t.id} type="button" aria-pressed={on} onClick={() => setNoteTags.mutate({ noteId: note.id, tagIds: on ? note.tagIds.filter((id) => id !== t.id) : [...note.tagIds, t.id] })} className="chip" style={tagStyle(t.color)}>
-                {on ? <Check size={15} aria-hidden /> : <span className="dot" aria-hidden />}{t.name}
+              <button key={t.id} type="button" aria-pressed={on} onClick={() => setNoteTags.mutate({ noteId: note.id, tagIds: on ? note.tagIds.filter((id) => id !== t.id) : [...note.tagIds, t.id] })} className="min-h-11 chip" style={tagStyle(t.color)}>
+                {on ? <Check size={15} aria-hidden /> : <span className="min-h-11 dot" aria-hidden />}{t.name}
               </button>
             );
           })}
@@ -529,7 +529,7 @@ function TagSection({ bundle, tags, note, task, onCompleted }: { bundle: Bundle;
       ) : null}
       {task ? <Toggle label="Nota completa" checked={note.completed} onChange={onCompleted} /> : null}
       <form
-        className="mt-2.5 flex gap-2"
+        className="min-h-11 mt-2.5 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const n = name.trim();
@@ -541,10 +541,10 @@ function TagSection({ bundle, tags, note, task, onCompleted }: { bundle: Bundle;
           else createTag.mutate({ bundleId: bundle.id, name: n, color: "#5f7a5a", isTask: false }, { onSuccess: (r) => put(r.id) });
         }}
       >
-        <input aria-label="Nombre de la etiqueta nueva" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Etiqueta nueva" className="field min-w-0 flex-1" />
-        <button type="submit" className="btn">Poner</button>
+        <input aria-label="Nombre de la etiqueta nueva" value={name} onChange={(e) => { setName(e.target.value); setError(""); }} placeholder="Etiqueta nueva" className="min-h-11 field min-w-0 flex-1" />
+        <button type="submit" className="min-h-11 btn">Poner</button>
       </form>
-      {error ? <p className="error" role="alert">{error}</p> : null}
+      {error ? <p className="min-h-11 error" role="alert">{error}</p> : null}
     </section>
   );
 }
@@ -562,25 +562,25 @@ function ReminderSection({ note }: { note: Note }) {
   const local = note.reminderAt ? new Date(note.reminderAt - new Date(note.reminderAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "";
   const late = isOverdue(note);
   return (
-    <section className="card mt-3 p-3.5">
-      <h2 className="section flex items-center gap-2"><Bell size={18} aria-hidden className="dim" /> Recordatorio</h2>
+    <section className="min-h-11 card mt-3 p-3.5">
+      <h2 className="min-h-11 section flex items-center gap-2"><Bell size={18} aria-hidden className="dim" /> Recordatorio</h2>
       {note.reminderAt != null ? (
-        <p className="mt-2 flex items-center gap-2 font-bold" style={{ color: late ? "var(--danger)" : undefined }}>
+        <p className="min-h-11 mt-2 flex items-center gap-2 font-bold" style={{ color: late ? "var(--danger)" : undefined }}>
           <AlarmClock size={18} aria-hidden /> {reminderLabel(note)}{late ? " · vencido" : note.completed ? " · hecho" : ""}
         </p>
       ) : null}
-      <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <button type="button" onClick={() => at(1, 9)} className="btn btn-sm">Mañana, 9:00</button>
-        <button type="button" onClick={() => at(1)} className="btn btn-sm">Mañana a esta hora</button>
-        <button type="button" onClick={() => at(7)} className="btn btn-sm col-span-2 sm:col-span-1">En una semana</button>
+      <div className="min-h-11 mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <button type="button" onClick={() => at(1, 9)} className="min-h-11 btn btn-sm">Mañana, 9:00</button>
+        <button type="button" onClick={() => at(1)} className="min-h-11 btn btn-sm">Mañana a esta hora</button>
+        <button type="button" onClick={() => at(7)} className="min-h-11 btn btn-sm col-span-2 sm:col-span-1">En una semana</button>
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div className="min-h-11 mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="Fecha y hora">
-          {(id) => <input id={id} type="datetime-local" value={local} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : null)} className="field" />}
+          {(id) => <input id={id} type="datetime-local" value={local} onChange={(e) => set(e.target.value ? new Date(e.target.value).getTime() : null)} className="min-h-11 field" />}
         </Field>
         <Field label="Repetir">
           {(id) => (
-            <select id={id} value={note.reminderRepeat} disabled={note.reminderAt == null} onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })} className="field">
+            <select id={id} value={note.reminderRepeat} disabled={note.reminderAt == null} onChange={(e) => updateNote.mutate({ id: note.id, reminderRepeat: e.target.value })} className="min-h-11 field">
               <option value="ninguna">No se repite</option>
               <option value="diaria">Cada día</option>
               <option value="semanal">Cada semana</option>
@@ -590,10 +590,10 @@ function ReminderSection({ note }: { note: Note }) {
           )}
         </Field>
       </div>
-      <div className="mt-1.5">
+      <div className="min-h-11 mt-1.5">
         <Toggle label="Permanente" hint="Se queda arriba en Avisos, con fecha o sin ella, hasta que la marques hecha." checked={note.reminderPersistent} onChange={(v) => updateNote.mutate({ id: note.id, reminderPersistent: v, ...(v ? { completed: false } : {}) })} />
       </div>
-      {note.reminderAt != null ? <button type="button" onClick={() => updateNote.mutate({ id: note.id, reminderAt: null, reminderRepeat: "ninguna" })} className="btn btn-sm btn-danger mt-1">Quitar recordatorio</button> : null}
+      {note.reminderAt != null ? <button type="button" onClick={() => updateNote.mutate({ id: note.id, reminderAt: null, reminderRepeat: "ninguna" })} className="min-h-11 btn btn-sm btn-danger mt-1">Quitar recordatorio</button> : null}
     </section>
   );
 }
@@ -639,33 +639,33 @@ function AttachmentSection({ note }: { note: Note }) {
   const remove = (id: number) => deleteAttachment.mutate({ id }, { onSuccess: () => say("Adjunto quitado.", { undo: true }) });
 
   return (
-    <section className="card mt-3 p-3.5">
-      <h2 className="section flex items-center gap-2"><Paperclip size={18} aria-hidden className="dim" /> Adjuntos{note.attachments.length > 0 ? <span className="tiny dim font-bold">{plural(note.attachments.length, "archivo")}</span> : null}</h2>
+    <section className="min-h-11 card mt-3 p-3.5">
+      <h2 className="min-h-11 section flex items-center gap-2"><Paperclip size={18} aria-hidden className="dim" /> Adjuntos{note.attachments.length > 0 ? <span className="tiny dim font-bold">{plural(note.attachments.length, "archivo")}</span> : null}</h2>
       {note.attachments.length > 0 ? (
-        <div className="mt-2.5 space-y-2.5">
+        <div className="min-h-11 mt-2.5 space-y-2.5">
           {note.attachments.map((a) => {
             const web = /^https?:\/\//i.test(a.url);
             const image = a.kind === "imagen" && !broken.includes(a.id) && (web || /^data:image\//.test(a.url));
             return (
-              <div key={a.id} className="overflow-hidden rounded-xl border" style={{ borderColor: "var(--border)" }}>
-                {image ? <img src={a.url} alt="Imagen adjunta" className="max-h-96 w-full object-contain" loading="lazy" onError={() => setBroken((b) => [...b, a.id])} style={{ background: "var(--surface-alt)" }} /> : null}
-                <div className="flex items-center gap-2 pl-3 pr-0.5">
+              <div key={a.id} className="min-h-11 overflow-hidden rounded-xl border" style={{ borderColor: "var(--border)" }}>
+                {image ? <img src={a.url} alt="Imagen adjunta" className="min-h-11 max-h-96 w-full object-contain" loading="lazy" onError={() => setBroken((b) => [...b, a.id])} style={{ background: "var(--surface-alt)" }} /> : null}
+                <div className="min-h-11 flex items-center gap-2 pl-3 pr-0.5">
                   {web ? (
-                    <a href={a.url} target="_blank" rel="noreferrer" className="small min-w-0 flex-1 break-all py-2.5 font-semibold underline" style={{ color: "var(--accent-text)" }}>{a.url}</a>
+                    <a href={a.url} target="_blank" rel="noreferrer" className="min-h-11 small min-w-0 flex-1 break-all py-2.5 font-semibold underline" style={{ color: "var(--accent-text)" }}>{a.url}</a>
                   ) : (
-                    <span className="small dim flex-1 py-2.5">{image ? "Guardada en la nota" : "Este adjunto no se puede abrir"}</span>
+                    <span className="min-h-11 small dim flex-1 py-2.5">{image ? "Guardada en la nota" : "Este adjunto no se puede abrir"}</span>
                   )}
-                  <button type="button" aria-label="Quitar adjunto" onClick={() => remove(a.id)} className="icon-btn"><Trash2 size={18} aria-hidden /></button>
+                  <button type="button" aria-label="Quitar adjunto" onClick={() => remove(a.id)} className="min-h-11 icon-btn"><Trash2 size={18} aria-hidden /></button>
                 </div>
               </div>
             );
           })}
         </div>
       ) : null}
-      <label htmlFor="attach-file" className="btn mt-2.5 w-full"><ImagePlus size={18} aria-hidden /> Añadir una imagen</label>
-      <input id="attach-file" type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void attach(file); }} />
+      <label htmlFor="attach-file" className="min-h-11 btn mt-2.5 w-full"><ImagePlus size={18} aria-hidden /> Añadir una imagen</label>
+      <input id="attach-file" type="file" accept="image/*" className="min-h-11 hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void attach(file); }} />
       <form
-        className="mt-2 flex gap-2"
+        className="min-h-11 mt-2 flex gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const raw = url.trim();
@@ -683,10 +683,10 @@ function AttachmentSection({ note }: { note: Note }) {
           addAttachment.mutate({ noteId: note.id, url: full, kind }, { onSuccess: () => setUrl("") });
         }}
       >
-        <input aria-label="Dirección de un enlace o imagen" inputMode="url" value={url} onChange={(e) => { setUrl(e.target.value); setError(""); }} placeholder="O pega un enlace" className="field min-w-0 flex-1" />
-        <button type="submit" className="btn">Añadir</button>
+        <input aria-label="Dirección de un enlace o imagen" inputMode="url" value={url} onChange={(e) => { setUrl(e.target.value); setError(""); }} placeholder="O pega un enlace" className="min-h-11 field min-w-0 flex-1" />
+        <button type="submit" className="min-h-11 btn">Añadir</button>
       </form>
-      {error ? <p className="error" role="alert">{error}</p> : null}
+      {error ? <p className="min-h-11 error" role="alert">{error}</p> : null}
     </section>
   );
 }

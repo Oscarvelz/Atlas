@@ -282,6 +282,8 @@ const everything = () => {
   Object.assign(s.notes[4], { reminderRepeat: "semanal", reminderDays: [1, 4], reminderLevel: "alarma", reminderPersistent: true, moreReminders: [{ at: NOW + 9 * DAY, repeat: "mensual", days: [1, 15], level: "silencioso" }] });
   s.notes[8].trashedAt = iso(-1);
   s.notes[6].attachments.push({ id: 4, url: "https://example.com/con-vista", kind: "enlace", name: "Una página", site: "example.com", text: "Resumen", image: "atlas-file:px" });
+  s.bundles = s.bundles.map((b) => ({ previewLines: 3, previewFiles: 1, showCreated: false, tagTint: "no", hideTintTag: false, defaultTagIds: [], globalTagIds: null, itemOne: "", itemMany: "", board: false, boardColumns: null, boardAll: false, backlogName: "", boardMove: "ambas", ...b }));
+  s.notes = s.notes.map((n) => ({ reminderDays: [], reminderLevel: "normal", moreReminders: [], ...n }));
   s.seq.attachment = 4; s.seq.note = 40; // Un número usado y borrado no debe volver.
   return s;
 };
@@ -300,7 +302,7 @@ async function ida() {
   const fbad = f0.filter((x) => !f1.includes(x)).length;
   log(`RESPALDO completo (${file.name}, ${file.size} bytes): ${r}. Campos ${c.total - c.bad.length}/${c.total} iguales; bandeja ${t.total - t.bad.length}/${t.total}; archivos ${f0.length - fbad}/${f0.length}`); [...c.bad, ...t.bad].forEach((k) => log("  ≠ " + k + ": " + flat(before)[k] + " → " + flat(store())[k]));
   // 2. Segunda vuelta: lo restaurado se vuelve a respaldar igual.
-  const again = await grab(); await wipe(); await bring(again); const c2 = compare(before, store()); log(`RESPALDO segunda vuelta: ${c2.total - c2.bad.length}/${c2.total}`);
+  log("  segunda vuelta: respaldando"); const again = await grab(); log("  segunda vuelta: restaurando"); await wipe(); log("  " + await bring(again)); const c2 = compare(before, store()); log(`RESPALDO segunda vuelta: ${c2.total - c2.bad.length}/${c2.total}`);
   // 3. Respaldos hechos por las versiones viejas de verdad.
   for (const [v, app] of [["1.4.0", q.get("v14")], ["1.5.0", q.get("v15")]]) { if (!app) continue; const keep = APP2.v; APP2.v = app; const s = seed(); s.notes[6].attachments = [{ id: 1, url: PX, kind: "imagen" }, { id: 2, url: "https://example.com/mapa", kind: "enlace" }]; await open(s, "#/ajustes"); await sleep(400); if (!has(/^Exportar todo|^Exportar/)) { const n = controls().find((e) => /^Ajustes/.test(name(e))); if (n) { click(n); await sleep(300); } } const old = store(); const n0 = rec.dl.length; await tap(/^Exportar/, 100); await until(() => rec.dl.length > n0); const d = rec.dl.at(-1); const of = new File([await (await fetch(d.href)).blob()], d.name); APP2.v = keep; await wipe(); const rr = await bring(of); const kept = store(); const x = flat(old), y = flat(kept); const keys = Object.keys(x).filter((k) => !/^(seeded|settings\.)/.test(k)); const bad = keys.filter((k) => x[k] !== y[k]); await until(() => !/data:image/.test(localStorage.getItem("atlas.v1")), 14000); const moved = /atlas-file:/.test(note(7).attachments[0].url); log(`RESPALDO de la ${v}: ${rr}. Campos ${keys.length - bad.length}/${keys.length}; la foto pasa a su sitio=${moved}`); bad.slice(0, 12).forEach((k) => log("  ≠ " + k + ": " + String(x[k]).slice(0, 60) + " → " + String(y[k]).slice(0, 60))); }
   // 4. Archivos dañados: nada cambia y se dice.

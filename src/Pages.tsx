@@ -476,7 +476,7 @@ export function SettingsPage({ state }: { state: State }) {
                 <p><strong>Compartir con Atlas.</strong> Desde otra app, toca Compartir y elige Atlas: el texto, el enlace o las fotos se guardan en el bundle que digas.</p>
                 <p><strong>Recordatorio.</strong> Una nota puede tener varios. Si se repite, al marcarlo hecho pasa a su próxima fecha.</p>
                 <p><strong>Rueda.</strong> Descarga una nota, un bundle entero o el texto de la bandeja en nueve formatos.</p>
-                <p><strong>Lo que Atlas no hace.</strong> No sincroniza entre dispositivos: para pasar todo a otro, usa el respaldo.{can("avisos") ? "" : " Desde el navegador tampoco suena cerrada ni pone widgets; eso lo hace la app de Android."}</p>
+                <p><strong>Lo que Atlas no hace.</strong> No sincroniza entre dispositivos: para pasar todo a otro, usa el respaldo.{can("avisos") ? "" : " Desde el navegador tampoco suena cerrada ni pone widgets; eso lo hace la app de Android al día."}</p>
               </div>
             ) : null}
           </div>

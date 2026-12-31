@@ -27,7 +27,7 @@ import { TagManager } from "./Tags";
 import { Wheel } from "./Wheel";
 
 const SORT_OPTIONS: { value: string; label: string }[] = [
-  { value: "manual", label: "Orden manual" },
+  { value: "manual", label: "A tu orden" },
   { value: "creacion-nuevo", label: "Nuevas primero" },
   { value: "creacion-viejo", label: "Viejas primero" },
   { value: "edicion-nuevo", label: "Edición reciente" },

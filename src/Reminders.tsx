@@ -77,7 +77,7 @@ function ReminderForm({ value, onChange, onRemove }: { value: ReminderDto; onCha
       <div>
         <span className="label">Cómo avisa</span>
         <Segmented label="Cómo avisa" value={value.level} onChange={(level) => onChange({ ...value, level })} options={LEVELS} />
-        <p className="tiny dim mt-1.5">{LEVEL_HINT[value.level]}</p>
+        <p className="tiny dim mt-1.5">{can("avisos") ? LEVEL_HINT[value.level] : "El nivel cuenta en la app de Android al día. Aquí Atlas avisa solo mientras está abierta."}</p>
       </div>
       <button type="button" onClick={onRemove} className="btn btn-sm btn-danger"><Trash2 size={16} aria-hidden /> Quitar este recordatorio</button>
     </div>

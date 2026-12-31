@@ -9,8 +9,8 @@ etiqueta, el orden y un tablero por columnas.
   otra etiqueta, archivar o mover a uno o varios bundles.
 - **Fotos y archivos** en las notas, con visor y una página que los junta todos.
 - **Varios recordatorios por nota**: diarios, semanales o mensuales en los días que
-  elijas, discretos, normales o de alarma. En la web suenan con Atlas abierta; con la
-  app Android, también cerrada.
+  elijas, discretos, normales o de alarma. La web avisa con Atlas abierta; la app
+  Android, también cerrada.
 - **Varias notas a la vez**: selección, notas en lote y gestos de deslizar a tu gusto.
 - **Plantillas** de bundle, papelera con restaurar y copias de los últimos diez días.
 
